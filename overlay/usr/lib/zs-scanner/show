@@ -1,0 +1,5 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 lucysadiablo
+# Bring the scanner window back. Closing it only hides it, so that no results are lost.
+exec pkill -USR1 -f '^python3 /usr/lib/zs-scanner/main\.py'

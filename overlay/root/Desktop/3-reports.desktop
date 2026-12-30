@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Scan reports
+Comment=Reports on the USB stick
+Icon=text-x-generic
+Exec=pcmanfm /run/live/medium/reports
+Terminal=false

@@ -1,0 +1,6 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 lucysadiablo
+# Installed programs are kept in memory, so they are gone after a restart.
+python3 /usr/lib/zs-scanner/clock.py
+exec synaptic --update-at-startup

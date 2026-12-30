@@ -1,0 +1,376 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 lucysadiablo
+# ZeroSector Scanner. Disks other than the USB stick are never written to.
+set -u -o pipefail
+export LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM="${TERM:-linux}" NEWT_COLORS='root=,blue'
+
+LABEL=ZS-SCANNER
+RUN=/run/zs-scanner
+DB=/var/lib/clamav
+USB=/run/live/medium
+export ZS_WORK=$RUN/work
+mkdir -p "$RUN/mnt" "$ZS_WORK" /run/clamav
+
+AUTO=0; OFF=0
+grep -qw 'zs.auto=1' /proc/cmdline && AUTO=1
+grep -qw 'zs.poweroff=1' /proc/cmdline && OFF=1
+
+USB_DEV='' USB_DISK='' STOP=0 LAST_REPORT='' THREADS=1
+declare -a VOLS=()          # scannable block devices
+declare -a LOCKED=()        # encrypted, still locked
+declare -a UNSUPPORTED=()   # recognised as data but not readable here
+
+say() { if ((AUTO)); then printf 'ZS-SCANNER: %s\n' "$*" | tee /dev/console; else printf '%s\n' "$*"; fi; }
+box() { ((AUTO)) && { say "$1"; return; }; clear; whiptail --title 'ZeroSector Scanner' --msgbox "$1" 16 74; }
+info() { ((AUTO)) && { say "$1"; return; }; clear; whiptail --title 'ZeroSector Scanner' --infobox "$1" 9 74; }
+prop() { lsblk -dnro "$2" "$1" 2>/dev/null | head -1; }
+# lsblk escapes unusual bytes in labels, which keeps them harmless here.
+describe() {
+    local l m; l=$(prop "$1" LABEL); m=$(prop "$1" PARTLABEL)
+    l=${l//\\x20/ } m=${m//\\x20/ }
+    printf '%s %s %s' "$(prop "$1" SIZE)" "$(prop "$1" FSTYPE)" "${l:-${m:-(no label)}}"
+}
+
+# --- Disks -----------------------------------------------------------------
+
+find_usb() {
+    USB_DEV=$(readlink -f "/dev/disk/by-label/$LABEL" 2>/dev/null) || USB_DEV=''
+    [[ -b $USB_DEV ]] || return
+    local parent; parent=$(prop "$USB_DEV" PKNAME)
+    USB_DISK=/dev/${parent:-${USB_DEV#/dev/}}
+}
+
+protect_disks() {   # mark every disk but the USB stick read-only in the kernel
+    local dev type disk
+    while read -r dev type; do
+        [[ $type == disk || $type == part ]] || continue
+        disk=$(prop "$dev" PKNAME); disk=/dev/${disk:-${dev#/dev/}}
+        [[ $dev == "$USB_DISK" || $disk == "$USB_DISK" ]] && continue
+        [[ $dev == /dev/zram* || $dev == /dev/loop* ]] && continue
+        blockdev --setro "$dev"
+    done < <(lsblk -nrpo NAME,TYPE)
+}
+
+activate_stacks() { # software RAID and LVM, read-only
+    local vgs list
+    mdadm --assemble --scan --readonly --config=partitions >>"$RUN/activate.log" 2>&1
+    vgs=$(vgs --noheadings -o vg_name 2>/dev/null | tr -d ' ' | sort -u)
+    if [[ -n $vgs ]]; then
+        list=$(sed 's/.*/"&"/' <<<"$vgs" | paste -sd,)
+        vgchange -ay --config "activation{read_only_volume_list=[$list]}" >>"$RUN/activate.log" 2>&1
+    fi
+    btrfs device scan >>"$RUN/activate.log" 2>&1
+    udevadm settle --timeout=15
+}
+
+discover() {
+    local dev type fs disk uuid seen=' ' bytes
+    find_usb; protect_disks; activate_stacks
+    VOLS=() LOCKED=() UNSUPPORTED=()
+    while read -r dev type; do
+        [[ $type == rom || $dev == /dev/loop* || $dev == /dev/zram* ]] && continue
+        disk=$(prop "$dev" PKNAME); disk=/dev/${disk:-${dev#/dev/}}
+        [[ $dev == "$USB_DISK" || $disk == "$USB_DISK" ]] && continue
+        [[ $seen == *" $dev "* ]] && continue
+        seen+="$dev "
+        fs=$(prop "$dev" FSTYPE)
+        case $fs in
+            ntfs|vfat|exfat|ext2|ext3|ext4|xfs|f2fs) VOLS+=("$dev");;
+            btrfs)  # a multi-disk btrfs appears once per disk
+                uuid=$(prop "$dev" UUID)
+                [[ $seen == *" $uuid "* ]] || VOLS+=("$dev")
+                seen+="$uuid ";;
+            crypto_LUKS|BitLocker)
+                [[ -e /dev/mapper/$(mapname "$dev") ]] || LOCKED+=("$dev");;
+            swap|LVM2_member|linux_raid_member|*_raid_member|swsuspend) ;;
+            '') # ignore empty disks, extended and small reserved partitions
+                bytes=$(lsblk -dnrbo SIZE "$dev" | head -1)
+                [[ $type == disk && -n $(lsblk -nro PARTTYPE "$dev" | tr -d '\n ') ]] && continue
+                [[ $type == disk && $(lsblk -nro NAME "$dev" | wc -l) -gt 1 ]] && continue
+                ((${bytes:-0} > 256 * 1048576)) && UNSUPPORTED+=("$dev");;
+            *) UNSUPPORTED+=("$dev");;
+        esac
+    done < <(lsblk -nrpo NAME,TYPE)
+}
+
+mapname() { local n=${1#/dev/}; printf 'cu_%s' "${n//\//_}"; }
+
+unlock() {
+    local dev=$1 kind hint pass type
+    kind=$(prop "$dev" FSTYPE)
+    if [[ $kind == BitLocker ]]; then
+        type=bitlk; hint='Enter the 48-digit recovery key with dashes, or the BitLocker password. A Windows PIN will not work. Recovery keys: https://aka.ms/myrecoverykey'
+    else
+        type=luks; hint='Enter the disk passphrase (US keyboard layout).'
+    fi
+    while :; do
+        clear
+        pass=$(whiptail --title "Unlock $dev" --inputbox "$(describe "$dev")\n\n$hint\nThe text is visible so you can check it. Leave empty to skip this disk." 16 74 3>&1 1>&2 2>&3) || return 1
+        [[ -n $pass ]] || return 1
+        info "Unlocking $dev..."
+        if printf '%s\n' "$pass" | cryptsetup open --readonly --type "$type" "$dev" "$(mapname "$dev")" 2>"$RUN/unlock.err"; then
+            udevadm settle --timeout=15; return 0
+        fi
+        box "Could not unlock $dev.\n\n$(tail -2 "$RUN/unlock.err")"
+    done
+}
+
+# A disk that was not shut down cleanly keeps recent changes only in its journal.
+# Replay it on a copy-on-write layer in memory, so the disk itself stays untouched.
+add_layer() {
+    local dev=$1 loop
+    drop_layer; rm -f "$RUN/cow"; truncate -s 512M "$RUN/cow"
+    loop=$(losetup -f --show "$RUN/cow") || return 1
+    if ! dmsetup create cu_layer --table "0 $(blockdev --getsz "$dev") snapshot $dev $loop N 8"; then
+        losetup -d "$loop"; return 1
+    fi
+    udevadm settle --timeout=15
+}
+drop_layer() {
+    local loop
+    [[ -e /dev/mapper/cu_layer ]] && dmsetup remove --retry cu_layer
+    loop=$(losetup -nO NAME -j "$RUN/cow" 2>/dev/null) && [[ -n $loop ]] && losetup -d "$loop"
+    rm -f "$RUN/cow"
+}
+
+mount_ro() {
+    local dev=$1 mp=$2 fs safe=ro,nosuid,nodev,noexec
+    fs=$(prop "$dev" FSTYPE); mkdir -p "$mp"
+    case $fs in
+        # ntfs-3g first: with its plugin it can read CompactOS-compressed files.
+        ntfs) ntfs-3g -o "$safe" "$dev" "$mp" || mount -t ntfs3 -o "$safe,iocharset=utf8" "$dev" "$mp";;
+        ext2|ext3|ext4)
+            { add_layer "$dev" && mount -t ext4 -o "$safe" /dev/mapper/cu_layer "$mp"; } ||
+                { NOTE='The journal could not be replayed, so recent files may be missing.'; mount -t ext4 -o "$safe,noload" "$dev" "$mp"; };;
+        xfs)
+            { add_layer "$dev" && mount -t xfs -o "$safe,nouuid" /dev/mapper/cu_layer "$mp"; } ||
+                { NOTE='The journal could not be replayed, so recent files may be missing.'; mount -t xfs -o "$safe,norecovery,nouuid" "$dev" "$mp"; };;
+        btrfs) mount -t btrfs -o "$safe,subvolid=5" "$dev" "$mp" ||
+               mount -t btrfs -o "$safe,subvolid=5,rescue=nologreplay" "$dev" "$mp";;
+        f2fs)
+            { add_layer "$dev" && mount -t f2fs -o "$safe" /dev/mapper/cu_layer "$mp"; } ||
+                { NOTE='The journal could not be replayed, so recent files may be missing.'; mount -t f2fs -o "$safe,norecovery" "$dev" "$mp"; };;
+        vfat) mount -t vfat -o "$safe,utf8=1" "$dev" "$mp";;
+        exfat) mount -t exfat -o "$safe,iocharset=utf8" "$dev" "$mp";;
+        *) return 1;;
+    esac 2>>"$RUN/mount.log"
+}
+
+release_all() {
+    local m
+    for m in "$RUN"/mnt/*; do mountpoint -q "$m" && umount "$m"; done
+    drop_layer
+    vgchange -an >/dev/null 2>&1
+    for m in /dev/mapper/cu_*; do [[ -e $m ]] && cryptsetup close "${m##*/}"; done
+    mdadm --stop --scan >/dev/null 2>&1
+}
+
+# --- USB stick (reports and signatures) --------------------------------------
+
+usb_rw() { [[ -n $USB_DEV ]] && mount -o remount,rw "$USB" 2>/dev/null; }
+usb_ro() { sync; mount -o remount,ro "$USB" 2>/dev/null; }
+
+# --- Signatures ---------------------------------------------------------------
+
+sig_date() {
+    local f
+    for f in "$DB"/daily.cld "$DB"/daily.cvd; do
+        [[ -f $f ]] && { sigtool --info "$f" | sed -n 's/^Build time: //p'; return; }
+    done
+    echo unknown
+}
+
+update_signatures() {
+    local before after f
+    before=$(cd "$DB" && stat -c '%n %s %Y' -- *.c?d 2>/dev/null)
+    info 'Looking for a wired network connection...'
+    for _ in {1..15}; do ip route show default | grep -q . && break; sleep 1; done
+    if ! ip route show default | grep -q .; then
+        SIG_NOTE='not updated: no network connection'; return
+    fi
+    python3 /usr/lib/zs-scanner/clock.py
+    info 'Updating virus signatures. This can take a few minutes...'
+    if ! timeout 600 freshclam --stdout >"$RUN/freshclam.log" 2>&1; then
+        SIG_NOTE='update FAILED, using the signatures on the USB stick'; return
+    fi
+    SIG_NOTE='checked online at this start'
+    after=$(cd "$DB" && stat -c '%n %s %Y' -- *.c?d)
+    [[ $before == "$after" ]] && return
+    usb_rw || return
+    info 'Saving updated signatures to the USB stick...'
+    for f in "$DB"/*.c?d; do
+        cp "$f" "$USB/signatures/new.tmp" && mv -f "$USB/signatures/new.tmp" "$USB/signatures/${f##*/}" ||
+            { rm -f "$USB/signatures/new.tmp"; SIG_NOTE+=' (could not be saved to the USB stick)'; break; }
+    done
+    # Drop a daily.cvd that was replaced by daily.cld, and the like.
+    for f in "$USB"/signatures/*.c?d; do [[ -f $DB/${f##*/} ]] || rm -f "$f"; done
+    usb_ro
+}
+
+start_clamd() {
+    clamdscan --ping 1 >/dev/null 2>&1 && return 0
+    local avail cpus
+    avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo); cpus=$(nproc)
+    # The engine needs about 1.5 GB, then allow about 300 MB per scanning thread.
+    THREADS=$(((avail - 1500) / 300))
+    ((THREADS > cpus)) && THREADS=$cpus
+    ((THREADS > 16)) && THREADS=16
+    ((THREADS < 1)) && THREADS=1
+    sed "s/@THREADS@/$THREADS/" /etc/clamav/clamd.conf.in >/etc/clamav/clamd.conf
+    info 'Checking the engine and the virus database...'
+    local problem; problem=$(python3 /usr/lib/zs-scanner/main.py --check 2>&1 | tail -1)
+    [[ -z $problem ]] || { echo "$problem" >"$RUN/clamd.log"; return 1; }
+    info 'Loading virus signatures into memory...'
+    clamd >"$RUN/clamd.log" 2>&1 || return 1
+    clamdscan --ping 60:1 >/dev/null 2>&1
+}
+
+# --- Scanning ----------------------------------------------------------------
+
+count() { grep -cE "$1" "$ZS_WORK/raw.log" 2>/dev/null; true; }
+
+scan_volume() { # device index total-volumes; appends to $R
+    local dev=$1 n=$2 of=$3 mp total done_ pct pid ok found limits errors missing name findrc=0
+    name="$dev ($(describe "$dev"))"
+    mp=$RUN/mnt/v$n
+    printf '\n== %s ==\n' "$name" >>"$R"
+    NOTE=''
+    if ! mount_ro "$dev" "$mp"; then
+        printf 'NOT SCANNED: could not be opened.\n' >>"$R"; ((INCOMPLETE++)); return
+    fi
+    [[ -n $NOTE ]] && { printf 'WARNING: %s\n' "$NOTE" >>"$R"; ((INCOMPLETE++)); }
+    rm -f "$ZS_WORK"/*; : >"$ZS_WORK/raw.log"; : >"$ZS_WORK/progress"
+    info "Volume $n of $of: $name\n\nListing files..."
+    find "$mp" -type d -name .snapshots -prune -o -type f -size +0 -print0 \
+        >"$ZS_WORK/list" 2>"$ZS_WORK/find.err" || findrc=1
+    total=$(tr -dc '\0' <"$ZS_WORK/list" | wc -c)
+    xargs -0 -r -P "$THREADS" -n 32 zs-scan-batch <"$ZS_WORK/list" &
+    pid=$!
+    progress() {
+        while kill -0 "$pid" 2>/dev/null; do
+            done_=$(awk '{s+=$1}END{print s+0}' "$ZS_WORK/progress")
+            pct=$((total ? done_ * 100 / total : 100))
+            found=$(count ' FOUND$')
+            printf 'XXX\n%d\nVolume %d of %d: %s\n\n%d of %d files   Alerts: %d\n\nPress Ctrl+C to stop.\nXXX\n' \
+                "$pct" "$n" "$of" "$name" "$done_" "$total" "$found"
+            sleep 1
+        done
+    }
+    if ((AUTO)); then say "Scanning $name, $total files"; wait "$pid"
+    else clear; progress | whiptail --title 'Scanning' --gauge '' 13 74 0; fi
+    while kill -0 "$pid" 2>/dev/null; do
+        ((STOP)) && kill "$pid" 2>/dev/null
+        sleep 0.5
+    done
+    wait "$pid" 2>/dev/null
+
+    ok=$(count ': OK$')
+    limits=$(count ': Heuristics\.Limits\.Exceeded.* FOUND$')
+    found=$(( $(count ' FOUND$') - limits ))
+    missing=$((total - ok - found - limits)); ((missing < 0)) && missing=0
+    errors=$(count ' ERROR$')
+    printf 'Files: %d   Clean: %d   DETECTED: %d   Too large or complex to scan fully: %d   Not scanned: %d\n' \
+        "$total" "$ok" "$found" "$limits" "$missing" >>"$R"
+    ((findrc)) && printf 'Some folders could not be read:\n%s\n' "$(head -20 "$ZS_WORK/find.err" | sed "s#$mp##")" >>"$R"
+    ((found)) && { printf 'Detections:\n'; grep ' FOUND$' "$ZS_WORK/raw.log" | grep -v 'Heuristics\.Limits\.Exceeded' | sed "s#^$mp#  #"; } >>"$R"
+    ((limits)) && { printf 'Not fully scanned (size or complexity limit):\n'; grep 'Heuristics\.Limits\.Exceeded.* FOUND$' "$ZS_WORK/raw.log" | sed "s#^$mp#  #"; } >>"$R"
+    ((errors)) && { printf 'Errors (first 200):\n'; grep ' ERROR$' "$ZS_WORK/raw.log" | head -200 | sed "s#^$mp#  #"; } >>"$R"
+    ((TOTAL_FOUND += found)); ((TOTAL_PARTIAL += limits + missing))
+    ((missing || findrc)) && ((INCOMPLETE++))
+    umount "$mp"; drop_layer
+}
+
+secure_boot() {
+    local f=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+    [[ -d /sys/firmware/efi ]] || { echo 'no (legacy BIOS start)'; return; }
+    mountpoint -q /sys/firmware/efi/efivars || mount -t efivarfs -o ro efivarfs /sys/firmware/efi/efivars 2>/dev/null
+    case $(od -An -tu1 -j4 -N1 "$f" 2>/dev/null | tr -d ' ') in 1) echo on;; 0) echo off;; *) echo unknown;; esac
+}
+
+run_scan() { # devices...
+    local dev i=0 verdict stamp
+    R=$RUN/report.body; : >"$R"
+    TOTAL_FOUND=0 TOTAL_PARTIAL=0 INCOMPLETE=0 STOP=0
+    if ! start_clamd; then box "The ClamAV engine did not start.\n\n$(tail -5 "$RUN/clamd.log")"; return 1; fi
+    trap 'STOP=1; pkill xargs' INT
+    for dev in "$@"; do
+        ((++i)); ((STOP)) && { printf '\n== %s ==\nNOT SCANNED: scan stopped.\n' "$dev" >>"$R"; ((INCOMPLETE++)); continue; }
+        scan_volume "$dev" "$i" $#
+    done
+    trap - INT
+    for dev in "${VOLS[@]}"; do
+        [[ " $* " == *" $dev "* ]] || { printf '\n== %s (%s) ==\nNOT SCANNED: not selected.\n' "$dev" "$(describe "$dev")" >>"$R"; }
+    done
+    for dev in "${LOCKED[@]}"; do printf '\n== %s (%s) ==\nNOT SCANNED: encrypted and not unlocked.\n' "$dev" "$(describe "$dev")" >>"$R"; done
+    for dev in "${UNSUPPORTED[@]}"; do printf '\n== %s (%s) ==\nNOT SCANNED: unsupported or unrecognised format.\n' "$dev" "$(describe "$dev")" >>"$R"; done
+
+    if ((TOTAL_FOUND)); then verdict="$TOTAL_FOUND DETECTION(S). See the list below."
+    else verdict='No known malware found in the files that were scanned.'; fi
+    ((INCOMPLETE || STOP || ${#LOCKED[@]} || ${#UNSUPPORTED[@]})) && verdict+=' The scan was INCOMPLETE.'
+    stamp=$(date +%Y-%m-%d_%H%M%S)
+    LAST_REPORT=$RUN/report-$stamp.txt
+    {
+        printf 'ZeroSector Scanner report\n%s\n\nRESULT: %s\n\n' "$(date '+%Y-%m-%d %H:%M (computer clock)')" "$verdict"
+        printf 'Engine: %s\nSignatures: %s (%s)\nSecure Boot: %s\n' "$(clamdscan --version)" "$(sig_date)" "$SIG_NOTE" "$(secure_boot)"
+        printf 'Disks were opened read-only. Nothing was changed or removed.\n'
+        cat "$R"
+    } >"$LAST_REPORT"
+    SAVED='The report could NOT be saved to the USB stick.'
+    if usb_rw; then
+        mkdir -p "$USB/reports"
+        cp "$LAST_REPORT" "$USB/reports/" && SAVED="Saved on the USB stick: reports/report-$stamp.txt"
+        usb_ro
+    fi
+    if ((AUTO)); then sed 's/^/ZS-REPORT: /' "$LAST_REPORT" | tee /dev/console; say "$SAVED"
+    else box "$verdict\n\n$SAVED"; clear; whiptail --title 'Report: arrow keys scroll, Tab then Enter closes' --scrolltext --textbox "$LAST_REPORT" 24 78; fi
+}
+
+choose_and_scan() {
+    local dev items=() picked
+    info 'Finding disks...'; discover
+    for dev in "${LOCKED[@]}"; do unlock "$dev"; done
+    ((${#LOCKED[@]})) && discover
+    if ((!${#VOLS[@]})); then box 'No readable disks were found.'; return; fi
+    for dev in "${VOLS[@]}"; do items+=("$dev" "$(describe "$dev")" ON); done
+    clear
+    picked=$(whiptail --title 'Choose what to scan' --separate-output --checklist \
+        'Space selects, Enter starts the scan.' 22 74 13 "${items[@]}" 3>&1 1>&2 2>&3) || { release_all; return; }
+    mapfile -t picked <<<"$picked"
+    [[ -n ${picked[0]} ]] && run_scan "${picked[@]}"
+    release_all
+}
+
+# --- Start --------------------------------------------------------------------
+
+SIG_NOTE='from the USB stick'
+find_usb; protect_disks
+if ! compgen -G "$DB/*.c?d" >/dev/null; then
+    info 'Reading virus signatures from the USB stick...'
+    cp "$USB"/signatures/*.cvd "$DB/" 2>/dev/null || box 'No signatures were found on the USB stick.'
+    update_signatures
+fi
+
+if ((AUTO)); then
+    discover; run_scan "${VOLS[@]}"; release_all
+    ((OFF)) && { sync; systemctl poweroff; sleep infinity; }
+    AUTO=0
+fi
+
+while :; do
+    clear
+    choice=$(whiptail --title 'ZeroSector Scanner' --nocancel --menu \
+        "Signatures: $(sig_date)\n($SIG_NOTE)\n\nDisks are opened read-only. Nothing is deleted." 20 74 7 \
+        scan 'Scan this computer' report 'Show the last report' update 'Update signatures' \
+        engine 'Update the ClamAV engine' \
+        shell 'Command line' reboot 'Restart' off 'Turn off' 3>&1 1>&2 2>&3) || continue
+    case $choice in
+        scan) choose_and_scan;;
+        report) if [[ -n $LAST_REPORT ]]; then whiptail --title 'Report: arrow keys scroll, Tab then Enter closes' --scrolltext --textbox "$LAST_REPORT" 24 78; else box 'No scan has been run yet.'; fi;;
+        update) clamdscan --ping 1 >/dev/null 2>&1 && pkill -x clamd; update_signatures; box "Signatures: $(sig_date)\n$SIG_NOTE";;
+        engine) info 'Looking for a newer ClamAV engine...'; box "$(python3 /usr/lib/zs-scanner/engineupdate.py update 2>&1 | tail -3)";;
+        shell) clear; echo 'Type exit to return.'; bash -l;;
+        reboot) /usr/lib/zs-scanner/power reboot; sleep infinity;;
+        off) /usr/lib/zs-scanner/power poweroff; sleep infinity;;
+    esac
+done

@@ -1,0 +1,8 @@
+prog "ZeroSector Scanner" zerosector-scanner /usr/lib/zs-scanner/show
+separator
+prog "Files" system-file-manager pcmanfm /root/Desktop
+prog "Text editor" accessories-text-editor /usr/lib/zs-scanner/editor
+prog "Terminal" utilities-terminal lxterminal
+separator
+prog "Package manager (Synaptic)" synaptic /usr/lib/zs-scanner/packages
+prog "Partitions (GParted)" gparted python3 /usr/lib/zs-scanner/partitions.py

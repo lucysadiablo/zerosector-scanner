@@ -1,0 +1,22 @@
+[Unit]
+Description=ZeroSector Scanner
+After=systemd-udev-settle.service systemd-networkd.service systemd-resolved.service
+Wants=systemd-udev-settle.service
+Conflicts=getty@tty1.service
+
+[Service]
+ExecStart=/usr/lib/zs-scanner/start
+Environment=HOME=/root TERM=linux PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+Restart=always
+RestartSec=2
+KillMode=mixed
+OOMScoreAdjust=-500
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Licences
+Comment=Licences and source code offer
+Icon=text-x-generic
+Exec=pcmanfm /run/live/medium/licenses
+Terminal=false

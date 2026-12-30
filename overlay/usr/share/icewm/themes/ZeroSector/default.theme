@@ -1,0 +1,51 @@
+ThemeDescription="ZeroSector"
+Look=flat
+Gradients=
+TitleBarHeight=28
+TitleBarJustify=0
+TitleButtonsRight="xmi"
+TitleButtonsLeft=""
+TitleButtonsSupported="xmi"
+BorderSizeX=2
+BorderSizeY=2
+DlgBorderSizeX=2
+DlgBorderSizeY=2
+CornerSizeX=16
+CornerSizeY=16
+TitleFontNameXft="DejaVu Sans:size=11:bold"
+MenuFontNameXft="DejaVu Sans:size=11"
+ActiveTaskBarFontNameXft="DejaVu Sans:size=10:bold"
+NormalTaskBarFontNameXft="DejaVu Sans:size=10"
+ClockFontNameXft="DejaVu Sans:size=11"
+MinimizedWindowFontNameXft="DejaVu Sans:size=10"
+ToolTipFontNameXft="DejaVu Sans:size=10"
+QuickSwitchFontNameXft="DejaVu Sans:size=11"
+ColorActiveBorder="#0f2540"
+ColorNormalBorder="#5b6b7d"
+ColorActiveTitleBar="#0f2540"
+ColorNormalTitleBar="#5b6b7d"
+ColorActiveTitleBarText="#ffffff"
+ColorNormalTitleBarText="#dfe5ec"
+ColorActiveTitleButton="#0f2540"
+ColorNormalTitleButton="#5b6b7d"
+ColorActiveTitleButtonText="#ffffff"
+ColorNormalTitleButtonText="#dfe5ec"
+ColorDefaultTaskBar="#0f2540"
+ColorActiveTaskBarApp="#1b6fc2"
+ColorActiveTaskBarAppText="#ffffff"
+ColorNormalTaskBarApp="#1d3a5c"
+ColorNormalTaskBarAppText="#ffffff"
+ColorMinimizedTaskBarApp="#0f2540"
+ColorMinimizedTaskBarAppText="#b8c6d6"
+ColorNormalButton="#1d3a5c"
+ColorNormalButtonText="#ffffff"
+ColorActiveButton="#1b6fc2"
+ColorActiveButtonText="#ffffff"
+ColorNormalMenu="#f4f6f8"
+ColorNormalMenuItemText="#1a1a1a"
+ColorActiveMenuItem="#1b6fc2"
+ColorActiveMenuItemText="#ffffff"
+ColorClock="#0f2540"
+ColorClockText="#ffffff"
+ColorToolTip="#ffffff"
+ColorToolTipText="#1a1a1a"

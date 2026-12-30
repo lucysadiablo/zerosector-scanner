@@ -1,0 +1,37 @@
+# Kernel modules to keep, as extended regular expressions matched against the
+# path below /usr/lib/modules/<version>/kernel/. Lines starting with "!" exclude.
+# Dependencies of kept modules are always kept too. Everything else is deleted.
+# The .ko files themselves are never altered, so Debian's signatures stay valid.
+
+# Core, crypto (LUKS, BitLocker, checksums)
+^arch/x86/
+^crypto/
+^lib/
+^block/
+
+# Filesystems
+^fs/(efivarfs|ntfs3|exfat|fat|ext4|jbd2|xfs|btrfs|f2fs|fuse|overlayfs|squashfs|isofs|udf|nls)/
+^fs/[^/]*$
+
+# Storage controllers, RAID, LVM, encryption
+^drivers/(ata|nvme|scsi|block|md|mmc|ufs|message|memstick|virtio|hv|nvmem)/
+^drivers/pci/
+!^drivers/scsi/(lpfc|qla2xxx|qla4xxx|bfa|qedi|qedf|bnx2i|bnx2fc|be2iscsi|cxgbi|elx|fnic|csiostor)
+!^drivers/nvme/target/
+
+# USB, Thunderbolt, keyboards (including laptop I2C, SPI and Surface keyboards)
+^drivers/usb/(storage|host|core|common|dwc3|dwc2|cdns3|chipidea|typec|roles)/
+^drivers/(thunderbolt|hid|i2c|spi|pinctrl|mfd|phy|dma|acpi|firmware)/
+^drivers/input/(keyboard|serio|mouse)/
+^drivers/input/(evdev|input-leds|ff-memless)
+^drivers/platform/surface/
+
+# Wired networking for signature updates
+^drivers/net/(ethernet|phy|mdio|usb|pcs)/
+^drivers/net/[^/]*$
+^drivers/(ptp|pps|dca)/
+^fs/smb/
+^net/dns_resolver/
+^net/(packet|802|llc|core)/
+!^drivers/net/ethernet/(mellanox|netronome|chelsio|cavium|huawei|fungible|pensando|qlogic|cisco|emulex|brocade|sfc)/
+!^drivers/net/ethernet/marvell/(octeon|prestera)

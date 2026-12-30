@@ -1,0 +1,11 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 lucysadiablo
+# The desktop: icons (PCManFM), task bar and menu (IceWM), and the scanner window.
+xset s off -dpms
+xsetroot -solid '#07121a'
+python3 /usr/lib/zs-scanner/background.py /usr/share/zs-scanner/background.png /run/zs-scanner/background.png ||
+    cp /usr/share/zs-scanner/background.png /run/zs-scanner/background.png
+pcmanfm --desktop --profile zs &
+while :; do python3 /usr/lib/zs-scanner/main.py; sleep 1; done &
+exec dbus-run-session icewm-session --nobg --notray

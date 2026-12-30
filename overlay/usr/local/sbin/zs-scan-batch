@@ -1,0 +1,12 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 lucysadiablo
+# Scan one batch of files through clamd and append its results as one block.
+# Every file produces one OK, FOUND or ERROR line, so nothing is lost silently.
+out=$(clamdscan --fdpass --no-summary --stdout -- "$@" 2>&1)
+{
+    flock 9
+    printf '%s\n' "$out" >&9
+    printf '%s\n' "$#" >>"$ZS_WORK/progress"
+} 9>>"$ZS_WORK/raw.log"
+exit 0

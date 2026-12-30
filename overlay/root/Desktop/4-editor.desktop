@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Text editor
+Comment=Notes
+Icon=accessories-text-editor
+Exec=/usr/lib/zs-scanner/editor
+Terminal=false

@@ -1,0 +1,30 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 lucysadiablo
+# Chooses the desktop, the text menus or an unattended scan from the start-up options.
+export HOME=/root USER=root LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+export XDG_RUNTIME_DIR=/run/zs-session; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+options=" $(</proc/cmdline) "
+# Use a newer ClamAV engine saved on the stick, if there is one and it is genuine.
+mkdir -p /run/zs-scanner /tmp/zs-unpacked
+python3 /usr/lib/zs-scanner/engineupdate.py apply >/run/zs-scanner/engine-status 2>&1
+if [[ $options == *" zs.headless=1 "* ]]; then
+    python3 /usr/lib/zs-scanner/main.py --headless 2>&1 | tee /dev/console; exec sleep infinity
+fi
+if [[ $options != *" zs.text=1 "* ]]; then
+    # Keep the desktop folder on the stick, so that saved files survive a restart.
+    python3 /usr/lib/zs-scanner/main.py --prepare >/run/zs-scanner/prepare.log 2>&1
+    kept=/run/zs-scanner/quarantine/Desktop
+    if mountpoint -q /run/zs-scanner/quarantine && ! mountpoint -q /root/Desktop; then
+        mkdir -p "$kept" && cp -f /root/Desktop/*.desktop "$kept/" && mount --bind "$kept" /root/Desktop
+    fi
+    mountpoint -q /root/Desktop || echo 'This stick has no space for your files. Files on this desktop are LOST at restart.' >'/root/Desktop/FILES HERE ARE NOT KEPT.txt'
+    for _ in 1 2; do
+        began=$SECONDS
+        xinit /usr/lib/zs-scanner/session -- /usr/bin/X :0 vt1 -keeptty -nolisten tcp -br &>/run/zs-desktop.log
+        # Ending after a while means it did work, so start it again.
+        ((SECONDS - began > 20)) && exit 0
+    done
+    printf '\nThe desktop could not be shown on this computer. Using text menus instead.\n'; sleep 3
+fi
+exec /usr/local/sbin/zs-scanner-text

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=ZeroSector Scanner
+Comment=Show the scanner window
+Icon=zerosector-scanner
+Exec=/usr/lib/zs-scanner/show
+Terminal=false

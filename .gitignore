@@ -1,0 +1,10 @@
+# Personal settings: server address, local folders, contact details
+output-folder.txt
+build-location.txt
+distributor.txt
+# Results of the build
+*.img
+*.img.sha256
+*.qcow2
+__pycache__/
+*.zip

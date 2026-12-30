@@ -1,0 +1,15 @@
+LocalSocket /run/clamav/clamd.ctl
+User root
+DatabaseDirectory /var/lib/clamav
+TemporaryDirectory /tmp/zs-unpacked
+MaxThreads @THREADS@
+MaxQueue 200
+ReadTimeout 600
+SelfCheck 86400
+FollowDirectorySymlinks no
+FollowFileSymlinks no
+Bytecode yes
+MaxFileSize 500M
+MaxScanSize 500M
+MaxScanTime 300000
+AlertExceedsMax yes
