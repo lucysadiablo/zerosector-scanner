@@ -65,6 +65,7 @@ now = state(); print("CUTOFF", now[0] == before[0], now[1], os.path.exists("/run
 try: os.unlink("/run/zs-scanner/moving")
 except OSError: pass
 Y
+for i in $(seq 1 60); do pgrep -x apt-get >/dev/null || break; sleep 2; done      # the check at the start
 python3 /tmp/c.py 2>&1; pkill -f '^python3 /usr/lib/zs-scanner/main.py'
 G
 cat >s2.sh <<'G'

@@ -28,6 +28,7 @@ import integrity
 import known
 import network
 import options
+import signers
 import systemfiles
 import trust
 
@@ -114,6 +115,7 @@ class Detection:
     def __init__(self, volume, path, malware):
         self.volume, self.path, self.malware = volume, path, malware
         self.kind, self.why, self.state, self.note = systemfiles.OTHER, "", ASK, ""
+        self.signer = ""        # who signed it, if the signature is valid
 
 
 class Volume:
@@ -900,6 +902,12 @@ class Engine:
                 checker = systemfiles.Checker(root)
                 for d in vol.detections:
                     d.kind, d.why = checker.classify(d.path)
+                    if d.kind == systemfiles.OTHER:
+                        d.signer = signers.signer(os.path.join(root, d.path))
+                        if d.signer:
+                            d.why = f"Unchanged program with a valid signature by {d.signer}"
+                self._compare(vol.detections, root)
+                for d in vol.detections:
                     self._decide(d, os.path.join(root, d.path))
             vol.status = "Stopped" if self.stop.is_set() else (f"{len(vol.detections)} detected" if vol.detections else "Nothing found")
         except Exception as err:        # never let one disk end the whole scan silently
@@ -911,6 +919,26 @@ class Engine:
             vol.took, vol.finished = time.time() - vol.began, True
 
     @staticmethod
+    def _compare(detections, root):
+        """Games often have unsigned copies of a program that another company ships signed."""
+        signed = [d for d in detections if d.signer]
+        for d in detections:
+            if d.kind == systemfiles.OTHER and not d.signer:
+                twin = next((s for s in signed if s.malware == d.malware and signers.same_program(os.path.join(root, d.path), os.path.join(root, s.path))), None)
+                if twin:
+                    d.signer = twin.signer
+                    d.why = f"Byte for byte the same program as /{show(twin.path)}, which has a valid signature by {twin.signer}"
+
+    @staticmethod
+    def _doubt(detections):
+        """An alarm that also hits validly signed programs is not reliable enough to move files."""
+        for d in detections:
+            if d.state == MOVE:
+                names = sorted({s.signer for s in detections if s.signer and s.malware == d.malware})
+                if names:
+                    d.state, d.note = ASK, "Maybe a false alarm, because the same alarm also hit signed programs by " + ", ".join(names[:3])
+
+    @staticmethod
     def _decide(d, path):
         if d.kind != systemfiles.OTHER:
             d.state = NOTIFY
@@ -920,6 +948,8 @@ class Engine:
             d.state, d.note = ASK, "Mailbox or virtual disk: moving it would take everything in it"
         elif d.malware.startswith(("Heuristics.", "PUA.")):
             d.state, d.note = ASK, "Only suspicious, more likely to be a false alarm"
+        elif d.signer:
+            d.state, d.note = ASK, "Probably a false alarm. A signature does not prove that a program is harmless"
         else:
             d.state = MOVE
         try:
@@ -963,6 +993,7 @@ class Engine:
             with ThreadPoolExecutor(self.threads) as pool, ThreadPoolExecutor(AT_ONCE) as disks:
                 for job in [disks.submit(one_disk, q) for q in queues.values()]:
                     job.result()
+            self._doubt([d for v in volumes for d in v.detections])
             if quarantine:
                 self.quarantine([d for v in volumes for d in v.detections if d.state == MOVE])
             self.message = "Scan stopped" if self.stop.is_set() else "Scan finished"
@@ -1221,6 +1252,7 @@ class Engine:
             "moved": [d for d in found if d.state == MOVED],
             "system": [d for d in found if d.kind == systemfiles.SYSTEM],
             "genuine": [d for d in found if d.kind == systemfiles.GENUINE],
+            "signed": [d for d in found if d.signer and d.state != MOVED],
             "left": [d for d in found if d.kind == systemfiles.OTHER and d.state != MOVED],
         }
 
@@ -1234,7 +1266,7 @@ class Engine:
         if s["found"]:
             out += [f"  Moved to quarantine: {len(s['moved'])}",
                     f"  System files, NOT moved: {len(s['system'])} unverified, {len(s['genuine'])} genuine",
-                    f"  Other files still on the disk: {len(s['left'])}"]
+                    f"  Other files still on the disk: {len(s['left'])}, of which {len(s['signed'])} are probably false alarms (valid signature)"]
         out += ["", "Engine: ClamAV " + run("clamd", "--version")[1].strip().replace("ClamAV ", ""),
                 f"Signatures: {self.signature_date()} ({self.signature_note})", "Integrity: the engine files match their SHA-256 checksums, and ClamAV's signature on the database is valid",
                 *("  " + c for c in self.checked), "Secure Boot: " + self.secure_boot(),

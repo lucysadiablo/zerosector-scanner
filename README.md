@@ -55,7 +55,12 @@ All settings are saved on the stick. The text menus do not use them, and always 
 | Windows or Linux system file that could not be verified | Warns you. Never moved, because the computer may not start without it |
 | Mailbox, virtual disk, very large file, or only suspicious | Left in place. You decide |
 | File on a network share | Reported. Shares are only read |
+| Program with a valid signature, such as Discord or a game | Left in place. Probably a false alarm. You decide |
+| Exact copy of such a program without the signature | The same. Compared byte for byte |
+| Alarm that also hit validly signed programs in this scan | Left in place. Maybe a false alarm. You decide |
 | Anything else | Moved to quarantine on the stick |
+
+A signature proves who made a program and that nobody changed it, but not that it is harmless: malware has been signed too. The results show the name in the signature. If you do not know it, or did not expect the program there, tick the file and move it to quarantine. With a network connection, certificates that were withdrawn are refused.
 
 To review everything first, untick **Move malware to quarantine when the scan ends**.
 

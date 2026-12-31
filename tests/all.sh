@@ -19,6 +19,7 @@ if want cooling; then python3 tests/test-cooling.py >"$W/cooling.out" 2>&1; show
 if want network; then python3 tests/test-network.py >"$W/network.out" 2>&1; show network $?; fi
 if want options; then bash tests/test-options.sh /root/work/build/root >"$W/options.out" 2>&1; show options $?; fi
 if want vault; then python3 -B tests/test-vault.py >"$W/vault.out" 2>&1; show vault $?; fi
+if want signers; then python3 -B tests/test-signers.py >"$W/signers.out" 2>&1; show signers $?; fi
 if want readonly; then free_memory; bash tests/run-tests.sh "$IMG" "$W" >"$W/readonly.out" 2>&1; show readonly $?; fi
 if want menu || want engine; then free_memory
     bash tests/menu-test.sh "$IMG" "$W" >"$W/menu.out" 2>&1 & a=$!

@@ -676,8 +676,8 @@ class Window(Gtk.Window):
 
         found = [d for v in e.volumes for d in v.detections]
         colours = {systemfiles.SYSTEM: "#b00020", systemfiles.GENUINE: "#00629b", systemfiles.OTHER: None}
-        self.results.fill((d, colours[d.kind], d in self.picked, KINDS[d.kind], "/" + core.show(d.path) + f"  ({d.volume.name})", d.malware,
-                           STATES[d.state], d.note or d.why) for d in found)
+        self.results.fill((d, "#8a6d00" if d.signer else colours[d.kind], d in self.picked, f"Signed by {d.signer}" if d.signer else KINDS[d.kind], "/" + core.show(d.path) + f"  ({d.volume.name})", d.malware,
+                           STATES[d.state], ". ".join(x for x in (d.why if d.signer else "", d.note or d.why) if x)) for d in found)
 
         active = [v for v in e.volumes if v.started or v.status == "Waiting"]
         if e.scanning and active:
@@ -744,7 +744,8 @@ class Window(Gtk.Window):
         if s["genuine"]:
             lines.append(f"{len(s['genuine'])} detected file(s) are genuine, unmodified Microsoft files. This is almost certainly a false alarm. They were NOT moved.")
         if s["left"]:
-            lines.append(f"{len(s['left'])} other file(s) are still on the disk. See the reason in the list.")
+            lines.append(f"{len(s['left'])} other file(s) are still on the disk. See the reason in the list."
+                         + (f" {len(s['signed'])} of them have a valid signature and are probably false alarms." if s["signed"] else ""))
         if genuine or known:
             lines.append(f"{genuine} files are proven genuine Microsoft files, and {known} did not change since they were found clean.")
         skipped = sum(v.skipped for v in self.e.volumes)
