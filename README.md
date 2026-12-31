@@ -68,7 +68,7 @@ If a Windows system file is infected or replaced, open Command Prompt as adminis
 
 ### Known false alarm: Win.Packed.Mikey-9859688-0
 
-This ClamAV signature also detects harmless programs built on Chromium, usually `libcef.dll` or the main program of an Electron app. We found it on validly signed files from Steam, Discord, OBS Studio, Streamlabs, EVE Online, Teamfight Tactics and others. The signature only looks for five short pieces of machine code, 6 to 13 bytes each, anywhere in a Windows program. Very large programs can contain all of them by chance (checked with ClamAV 1.4.6, daily 28227, on 31 December 2026).
+This ClamAV signature also detects harmless programs built on Chromium, usually `libcef.dll` or the main program of an Electron app. We found it on validly signed files from Steam, Discord, OBS Studio, Streamlabs, EVE Online, Teamfight Tactics and others. The signature only looks for five short pieces of machine code, 6 to 13 bytes each, anywhere in a Windows program. Very large programs can contain all of them by chance (checked with ClamAV 1.4.6, daily 28227). We reported this false positive to ClamAV on 31 December 2026, with a small excerpt of Steam's `libcef.dll` that triggers the same alarm.
 
 Until ClamAV changes the signature, these files are still listed. Since version 1.3.0, those with a valid signature stay in place. Do not ignore every detection with this name: check who signed the file. If an older version moved such a file, you can restore it in the **Quarantine** tab.
 
