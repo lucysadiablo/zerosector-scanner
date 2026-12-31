@@ -66,6 +66,12 @@ To review everything first, untick **Move malware to quarantine when the scan en
 
 If a Windows system file is infected or replaced, open Command Prompt as administrator in Windows and run `DISM /Online /Cleanup-Image /RestoreHealth`, then `sfc /scannow`.
 
+### Known false alarm: Win.Packed.Mikey-9859688-0
+
+This ClamAV signature also detects harmless programs built on Chromium, usually `libcef.dll` or the main program of an Electron app. We found it on validly signed files from Steam, Discord, OBS Studio, Streamlabs, EVE Online, Teamfight Tactics and others. It was reported to ClamAV as a false positive on 31 December 2026, with Steam's `libcef.dll` as the example (ClamAV 1.4.6, daily 28227).
+
+Until ClamAV changes the signature, these files are still listed. Since version 1.3.0, those with a valid signature stay in place. Do not ignore every detection with this name: check who signed the file. If an older version moved such a file, you can restore it in the **Quarantine** tab.
+
 ### Quarantine
 
 Files are copied to a separate partition on the stick, scrambled so that they cannot run, and checked. Only then is the original deleted. In the **Quarantine** tab you can restore a file to its original place or delete it permanently. The scrambling prevents accidents. It is not encryption, because the key is stored next to the file.
