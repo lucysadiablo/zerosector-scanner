@@ -8,8 +8,9 @@ A bootable USB stick with a small desktop that scans a computer for malware whil
 
 Use a USB stick of 4 GB or more. **Everything on it will be erased.**
 
-1. Open `zerosector-scanner.img` in [Rufus](https://rufus.ie) or [balenaEtcher](https://etcher.balena.io).
-2. Select the USB stick, check that it is the right one, and start.
+1. Download the file ending in `-image.zip` from the [releases](https://github.com/lucysadiablo/zerosector-scanner/releases) and unzip it, or [build the image yourself](#build).
+2. Open the `.img` file in [Rufus](https://rufus.ie) or [balenaEtcher](https://etcher.balena.io).
+3. Select the USB stick, check that it is the right one, and start.
 
 At the first start, the free space on the stick becomes the quarantine.
 
