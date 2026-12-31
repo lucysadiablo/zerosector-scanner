@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 lucysadiablo
-"""Fits the background image to the height of the screen, so both of its words always show."""
+"""Fits the background image to the height of the screen, so its title always shows."""
 import sys
 import gi
 gi.require_version("Gdk", "3.0")

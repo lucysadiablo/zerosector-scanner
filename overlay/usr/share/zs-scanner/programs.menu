@@ -8,5 +8,6 @@ prog "Task manager (NeoHtop)" NeoHtop /usr/lib/zs-scanner/taskmanager
 prog "System monitor (htop)" htop lxterminal -e htop
 separator
 prog "Package manager (Synaptic)" synaptic /usr/lib/zs-scanner/as-admin /usr/lib/zs-scanner/packages
+prog "Remove installed programs" edit-delete /usr/lib/zs-scanner/as-admin /usr/lib/zs-scanner/programs.py reset
 prog "Firewall settings" security-high /usr/lib/zs-scanner/as-admin /usr/lib/zs-scanner/firewall.py
 prog "Partitions (GParted)" gparted /usr/lib/zs-scanner/as-admin /usr/lib/zs-scanner/partitions.py

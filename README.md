@@ -18,7 +18,7 @@ At the first start, the free space on the stick becomes the quarantine.
 1. In Windows, choose **Restart**, not **Shut down**. Fast Startup leaves a shut-down Windows disk half-saved, and files cannot be quarantined from it.
 2. Start the computer from the stick. The boot menu key is usually F12, F11, F10, F9 or Esc.
 3. Unlock encrypted disks with **Unlock disk...**. For BitLocker you need the 48-digit recovery key or the disk password. A PIN will not work.
-4. To scan a network share, choose **Add network share...**. Computers and storage devices with shared folders are found automatically: choose one, enter its user name and password if needed, and pick a folder. For a server on another network, type its address.
+4. To scan a network share, choose **Add network share...**. Computers and storage devices with shared folders are found automatically: choose one, enter its user name and password if needed, and pick a folder. For a server on another network, type its address. See [Saved network logins](#saved-network-logins).
 5. Tick what to scan and choose **Start scan**.
 
 If the desktop does not appear, choose **Text menus** in the start menu. The text menus only report. They have no quarantine.
@@ -34,6 +34,10 @@ ClamAV compares every program with more than 270,000 rules, which takes about 0.
 Choose the scan type next to **Start scan**: full, quick (the places and file types malware usually uses) or only files changed in the last 30 days. A file's date can be faked, so run a full scan now and then.
 
 In the **Settings** tab you can turn these checks off, choose how large music and video files must be to be skipped, and how many files are scanned at the same time. A file only counts as music or video if its contents are.
+
+### Heat and processor use
+
+**Processor use** in the **Settings** tab limits how hard a scan works: **Quiet** uses a quarter of the processor, **Balanced** (the standard) half, and **Maximum** all of it, with turbo speed. A scan also pauses at 85 °C until the processor has cooled down a little. You can change this temperature. Some computers do not report theirs, and then only the processor use is limited.
 
 ### ClamAV settings
 
@@ -72,6 +76,7 @@ Drivers from other companies are not treated as Windows files, even when Microso
 Files saved on the desktop are kept on the stick, in the `Desktop` folder of its second partition. **Programs** in the menu has the scanner, a file manager, a web browser (GNOME Web), a text editor, a terminal, a package manager, firewall settings and GParted. **Ctrl+Alt+Delete** opens the task manager NeoHtop.
 
 - **Package manager (Synaptic):** programs you install are kept on the stick and set up again at every start, after a check of Debian's signature. They appear in the menu, and you can choose a desktop icon. Updates of the kernel and of other parts needed for starting are not kept. They come with new versions of ZeroSector Scanner.
+  Programs are set up again only as a complete set. If saving was interrupted, a package is missing or they do not fit together, none is installed and a message tells you. **Remove installed programs** in the menu deletes them all from the stick.
 - **GParted** can erase disks. The write protection of the computer's disks is off while it is open.
 
 **Turn off** and **Restart** also work during a scan. They stop it first.
@@ -80,10 +85,15 @@ Files saved on the desktop are kept on the stick, in the `Desktop` folder of its
 
 - The desktop runs as the normal user `zero`. Only the scanner has full rights, because it must read every disk. The browser has its own user, who cannot read your files, the disks or the quarantine. Its downloads are moved to `Downloads` on the desktop when you close it.
 - Synaptic, GParted, firewall settings and `sudo` in the terminal ask for the **administrator password**, which you choose at the first start or in the scanner's Settings. Its hash is saved on the stick, so do not use a password you use elsewhere.
+- If you forget the password, choose a new one in Settings. Saved network logins are deleted then, because only the old password opens them.
 - The **firewall** blocks all incoming connections and starts before the network does. In **Firewall settings** you can open single ports.
 - NeoHtop has no network access, because it reports every start to its makers.
 
 All programs share one screen, so a malicious program you install yourself could still imitate clicks in the scanner window. Install only programs you trust.
+
+### Saved network logins
+
+With **Remember this login** ticked, user name and password of a network share are kept on the stick. They are encrypted (AES-256-GCM) with a key made from your administrator password, so you need an administrator password first. After a restart, enter it once in **Add network share...**, and the login is filled in when you choose the computer or share. To delete a login, connect once without the tick. Anyone with the stick can try to guess the password, so use a long one.
 
 ## Protection against tampering
 
@@ -96,10 +106,14 @@ This finds damage and changes to the engine or the database. It cannot protect a
 With a network cable, USB network adapter or USB tethering:
 
 - **Signatures** are updated at every start and with **Update signatures**, and saved on the stick.
-- **Programs:** **Update programs** updates the ClamAV engine and NeoHtop. NeoHtop comes from its releases on GitHub and is checked against the checksum published there.
+- **Everything else** is checked at every start and with **Check for updates**: ZeroSector Scanner itself, the ClamAV engine, NeoHtop and the Debian packages. One window lists what is new, and nothing is installed unless you agree. You can turn off the check at the start in Settings.
+- **ZeroSector Scanner:** new versions come from the releases on GitHub. The scanner accepts only those signed with the key of this project. The previous version stays on the stick until the next update, as **Previous version** in the start menu.
+- **NeoHtop** comes from its releases on GitHub and is checked against the checksum published there.
 - **The ClamAV engine:** The packages come from Debian, are checked against Debian's signature at download and at every start, and are saved on the stick. If a check fails, the built-in engine is used.
 
-Debian tests new ClamAV versions first, so they can arrive some time after ClamAV publishes them. Wi-Fi is not supported. The rest of the system is updated from Windows, without erasing the stick:
+Debian tests new ClamAV versions first, so they can arrive some time after ClamAV publishes them. Wi-Fi is not supported.
+
+The stick can also be updated from Windows, without erasing it:
 
 ```powershell
 .\Update-Stick.ps1
@@ -145,6 +159,8 @@ In PowerShell on Windows 11 with WSL:
 The image is saved in the folder named in `output-folder.txt`, or next to `Build.ps1` if there is no such file. In the same way, `build-location.txt` names the folder for the build environment.
 
 This uses a separate Debian environment named `ZeroSectorBuild` and leaves other WSL distributions alone. Remove it with `wsl --unregister ZeroSectorBuild`. The tests run virtual machines and need about 8 GB of free memory.
+
+To publish a version, run `.\Release.ps1 -Notes "What is new"` after the build. It signs the update and tells you which three files belong in the GitHub release. The secret key is in the folder `signing-key` of the build location. Keep a backup of it and never publish it: without it, existing sticks accept no more updates. For your own version, delete `overlay/usr/share/zs-scanner/release-key.pub`, so that a new key is made, and change the address in `selfupdate.py`.
 
 `modules.keep` lists which kernel modules stay. Modules are removed whole and never altered, because changing one would break its signature. Package versions are in `live/packages.txt` on the stick.
 

@@ -64,6 +64,8 @@ try{
     # --- Copy everything next to the old files and check it ---
     $work="$root\update.new"
     if(Test-Path -LiteralPath $work){Remove-Item -LiteralPath $work -Recurse -Force}
+    # The previous version, kept by the scanner's own update, would take the space.
+    if((Test-Path -LiteralPath "$root\live\vmlinuz") -and (Test-Path -LiteralPath "$root\live.old")){Remove-Item -LiteralPath "$root\live.old" -Recurse -Force}
     $files=@($want.Keys | Where-Object {$_ -notlike 'start-code/*'})
     $total=($files | ForEach-Object {$zip.GetEntry($_).Length} | Measure-Object -Sum).Sum
     $free=(New-Object IO.DriveInfo($(if($Folder){'C:'}else{$root}))).AvailableFreeSpace

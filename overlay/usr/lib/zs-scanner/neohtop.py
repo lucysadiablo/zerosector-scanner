@@ -69,6 +69,10 @@ def install(deb):
         shutil.rmtree(WORK, ignore_errors=True)
 
 
+def newest():
+    return json.loads(get(LATEST, 4 << 20))["tag_name"].lstrip("v")
+
+
 def update():
     """Message about the result. Call only after the user asked for it."""
     release = json.loads(get(LATEST, 4 << 20))

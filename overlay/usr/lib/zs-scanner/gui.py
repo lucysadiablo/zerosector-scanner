@@ -12,14 +12,17 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
+import cooling  # noqa: E402
 import engine as core  # noqa: E402
 import network  # noqa: E402
 import options  # noqa: E402
 import password  # noqa: E402
 import systemfiles  # noqa: E402
+import updates  # noqa: E402
+import vault  # noqa: E402
 
 NAME = "ZeroSector Scanner"
-WORDS = (0.155, 0.845)       # free space between the words in the background image, as parts of its height
+SPACE = (0.1375, 0.8275)     # place for the window above the title in the background image, as parts of its height
 ICONS = 125                  # width of the desktop icons
 LAYOUTS = [("us", "English (US)"), ("gb", "English (UK)"), ("de", "German"), ("fr", "French"), ("es", "Spanish"),
            ("latam", "Spanish (Latin America)"), ("it", "Italian"), ("pt", "Portuguese"), ("br", "Portuguese (Brazil)"),
@@ -41,6 +44,11 @@ def button(text, action, icon=None):
         b.set_always_show_image(True)
     b.connect("clicked", lambda _: action())
     return b
+
+
+def server_of(address):
+    """Computer name in \\\\server\\share."""
+    return next((p for p in address.replace("\\", "/").split("/") if p.strip()), "").strip().lower()
 
 
 def row(*widgets, end=()):
@@ -97,9 +105,9 @@ class Table(Gtk.ScrolledWindow):
 class SharePicker(Gtk.Dialog):
     """Find computers on the network, list their shares and choose one."""
 
-    def __init__(self, parent, engine):
+    def __init__(self, parent, engine, logins):
         super().__init__(title="Add network share", transient_for=parent, modal=True)
-        self.e, self.computer, self.turn, self.open = engine, None, 0, True
+        self.e, self.logins, self.computer, self.turn, self.open, self.filled = engine, logins, None, 0, True, False
         self.set_keep_above(True)
         self.set_default_size(780, 460)
         self.add_button("Cancel", Gtk.ResponseType.CANCEL)
@@ -115,6 +123,8 @@ class SharePicker(Gtk.Dialog):
         self.list_btn = button("Show shares", self.list)
         for entry in (self.user, self.password):
             entry.connect("activate", lambda _: self.list())
+        can = password.is_set()
+        self.remember = Gtk.CheckButton(label="Remember this login" if can else "Remember this login (needs an administrator password)", active=can, sensitive=can)
         self.address = Gtk.Entry(activates_default=True, hexpand=True)
         self.address.connect("changed", lambda a: self.connect_btn.set_sensitive(bool(a.get_text().strip())))
         self.spinner, self.info = Gtk.Spinner(), label("")
@@ -131,22 +141,33 @@ class SharePicker(Gtk.Dialog):
         area.set_border_width(10)
         area.pack_start(row(self.spinner, self.info, end=(self.again,)), False, False, 0)
         area.pack_start(lists, True, True, 0)
-        area.pack_start(row(self.user, self.password, self.list_btn), False, False, 0)
+        area.pack_start(row(self.user, self.password, self.list_btn, self.remember), False, False, 0)
         area.pack_start(address, False, False, 0)
-        area.pack_start(label("You can also type an address, such as \\\\server\\share. Shares are only read. The address is remembered on the USB stick, the password is not."), False, False, 0)
+        area.pack_start(label("You can also type an address, such as \\\\server\\share. Shares are only read. Addresses are remembered on the USB stick. Logins are remembered only if you want, encrypted with your administrator password."), False, False, 0)
         self.set_default_response(Gtk.ResponseType.OK)
         self.connect_btn.set_sensitive(False)
         self.show_all()
         self.fill_shares([(s, "used before") for s in engine.saved_shares()])
 
     def ask(self):
+        """(address, user, password, remember). The address is empty if nothing was chosen."""
         self.search()
         answer = self.run()
         self.open = False
-        values = (self.address.get_text().strip(), self.user.get_text().strip(), self.password.get_text()) \
-            if answer == Gtk.ResponseType.OK else ("", "", "")
+        address, user, secret = self.address.get_text().strip(), self.user.get_text().strip(), self.password.get_text()
+        if not user:                    # a typed address of a known computer
+            user, secret = self.logins.get(server_of(address))
+        remember = self.remember.get_active()
         self.destroy()
-        return values
+        return (address, user, secret, remember) if answer == Gtk.ResponseType.OK else ("", "", "", False)
+
+    def fill_login(self, server):
+        """Use the saved login. What the user typed stays, unless there is a saved one."""
+        user, secret = self.logins.get(server)
+        if user or self.filled:
+            self.user.set_text(user)
+            self.password.set_text(secret)
+        self.filled = bool(user)
 
     def background(self, text, job, then):
         """Only the newest request may change the window."""
@@ -183,6 +204,7 @@ class SharePicker(Gtk.Dialog):
         chosen = self.computers.chosen()
         if chosen and chosen != self.computer:
             self.computer = chosen
+            self.fill_login(chosen[0])
             self.list()
 
     def list(self):
@@ -211,12 +233,15 @@ class SharePicker(Gtk.Dialog):
         chosen = self.shares.chosen()
         if chosen:
             self.address.set_text(chosen[0].replace("/", "\\"))
+            if chosen[1] == "used before":
+                self.fill_login(server_of(chosen[0]))
 
 
 class Window(Gtk.Window):
     def __init__(self, engine, autostart=False):
         super().__init__(title=NAME)
         self.e, self.busy, self.autostart, self.picked, self.date = engine, False, autostart, set(), ""
+        self.logins, self.looking = vault.Vault(), ""
         self.set_icon_name("zerosector-scanner")
         self.place()
         self.connect("delete-event", self.on_close)
@@ -227,7 +252,7 @@ class Window(Gtk.Window):
         self.sigs.set_line_wrap(False)
         self.update_btn = button("Update signatures", self.update_signatures, "view-refresh")
 
-        self.engine_btn = button("Update programs", self.update_engine, "software-update-available")
+        self.engine_btn = button("Check for updates", self.check_updates, "software-update-available")
 
         self.disks = Table([("Scan", "check", False), ("Disk", "text", True), ("Size", "text", False), ("Type", "text", False),
                             ("Progress", "progress", False), ("Files", "text", False), ("Detected", "text", False), ("Status", "text", False)],
@@ -275,7 +300,7 @@ class Window(Gtk.Window):
         media.set_active_id(str(self.e.settings["media_limit_mb"]))
         threads = Gtk.ComboBoxText()
         cores = os.cpu_count() or 1
-        threads.append("0", "Automatic (recommended)")
+        threads.append("0", "Automatic, from processor use (recommended)")
         for n in (1, 2, 4, 8, 16, 32):
             if n <= max(cores, 1):
                 threads.append(str(n), f"{n} file{'s' if n > 1 else ''} at the same time")
@@ -293,11 +318,27 @@ class Window(Gtk.Window):
             reuse.append(str(days), text)
         reuse.set_active_id(str(self.e.settings["reuse_days"]))
         reuse.connect("changed", lambda c: self.change_setting("reuse_days", c))
-        self.more = {"skip_genuine": genuine, "own_signatures": own, "reuse_days": reuse}
-        self.choices = [media, threads, self.kind, genuine, own, reuse]
+        power = Gtk.ComboBoxText()
+        for level, text in ((cooling.QUIET, "Quiet: a quarter of the processor"), (cooling.BALANCED, "Balanced: half of the processor (recommended)"),
+                            (cooling.MAXIMUM, "Maximum: all of it, with turbo speed")):
+            power.append(str(level), text)
+        power.set_active_id(str(self.e.settings["power"]))
+        power.connect("changed", lambda c: self.change_setting("power", c))
+        hottest = Gtk.ComboBoxText()
+        for degrees in (70, 75, 80, 85, 90, 95):
+            hottest.append(str(degrees), f"{degrees} °C" + (" (recommended)" if degrees == 85 else ""))
+        hottest.set_active_id(str(self.e.settings["hottest"]))
+        hottest.connect("changed", lambda c: self.change_setting("hottest", c))
+        self.more = {"power": power, "hottest": hottest, "skip_genuine": genuine, "own_signatures": own, "reuse_days": reuse}
+        look = Gtk.CheckButton(label="Look for updates at every start", active=bool(self.e.settings["check_updates"]))
+        look.connect("toggled", lambda b: self.change_number("check_updates", int(b.get_active())))
+        self.more["check_updates"] = look
+        self.choices = [look, power, hottest, media, threads, self.kind, genuine, own, reuse]
         self.saved = label("")
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=10)
         inner.add(self.section("Speed", "", [
+            (label("Processor use"), power, "Less power means a cooler and quieter computer, but a longer scan. Only Maximum uses turbo speed."),
+            (label("Pause when hotter than"), hottest, "The scan waits until the processor has cooled down a little. This needs a temperature sensor."),
             (label("Large music and video files"), media, "Skipped only if the contents really are music or video. A program that is renamed to look like a video is still scanned."),
             (label("Files scanned at the same time"), threads, f"This computer has {cores} processor threads. Each file needs about 300 MB of memory, so fewer are used "
              "when memory is short. On an older hard disk, 2 or 4 can be faster."),
@@ -327,7 +368,7 @@ class Window(Gtk.Window):
         self.choices.append(self.reset_btn)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.add(inner)
-        settings = self.page(label("Changes are saved on the USB stick and used from the next scan."), scroll, row(self.reset_btn, button("Administrator password...", self.ask_password, "dialog-password"), self.saved))
+        settings = self.page(label("Changes are saved on the USB stick and used from the next scan."), scroll, row(self.reset_btn, button("Administrator password...", self.ask_password, "dialog-password"), look, self.saved))
         self.media_box, self.threads_box, self.save_timer = media, threads, 0
 
         self.tabs = Gtk.Notebook()
@@ -364,13 +405,13 @@ class Window(Gtk.Window):
         self.work(self.prepare, self.prepared)
 
     def place(self):
-        """Fit the window between the words 'ZeroSector' and 'Scanner' of the background image."""
+        """Fit the window above the title of the background image."""
         screen = Gdk.Display.get_default().get_monitor(0)
         size, area = screen.get_geometry(), screen.get_workarea()
-        top = int(size.height * WORDS[0])                   # background.py fits the image to the height of the screen
-        bottom = min(area.y + area.height, int(size.height * WORDS[1]))
+        top = int(size.height * SPACE[0])                   # background.py fits the image to the height of the screen
+        bottom = min(area.y + area.height, int(size.height * SPACE[1]))
         width = min(size.width - ICONS - 10, 1500)
-        if size.width < 1000:                               # small screen: smaller text instead of hiding the words
+        if size.width < 1000:                               # small screen: smaller text instead of hiding the title
             css = Gtk.CssProvider()
             css.load_from_data(b"* { font-size: 8pt; } button { padding: 2px 6px; }")
             Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
@@ -457,11 +498,22 @@ class Window(Gtk.Window):
         return False
 
     def ask_password(self, text=""):
+        locked = self.logins.exists() and not self.logins.unlocked
         values = self.form("Administrator password", text + "At least 8 characters. Do not use a password you use elsewhere. There is no way to recover it, "
-                           "but you can choose a new one in Settings at any time.", [("New password", True), ("Repeat it", True)], "Save")
+                           "but you can choose a new one in Settings at any time.", [("New password", True), ("Repeat it", True)]
+                           + ([("Current password, to keep your saved network logins", True)] if locked else []), "Save")
         if not values:
             return
-        reason = "The two passwords are different." if values[0] != values[1] else password.change(values[0])
+        same = values[0] == values[1]
+        if same and locked and not self.logins.unlock(values[2]) and not self.tell(
+                "The current password is not correct", "Without it, your saved network logins cannot be kept.", Gtk.MessageType.QUESTION, "Continue and delete them"):
+            return
+        reason = password.change(values[0]) if same else "The two passwords are different."
+        if not reason and self.logins.unlocked:
+            self.logins.wrap(values[0])
+            reason = self.logins.save()
+        elif not reason:
+            self.logins.delete()
         self.tell("Administrator password", reason or "The password is saved. Use it for 'sudo', the package manager and GParted.",
                   Gtk.MessageType.WARNING if reason else Gtk.MessageType.INFO)
 
@@ -507,7 +559,10 @@ class Window(Gtk.Window):
         if self.autostart:
             self.auto.set_active(False)     # nobody is watching, so only report
             self.start_scan()
-        elif self.e.locked:
+            return
+        if self.e.settings["check_updates"] and "no network" not in self.e.signature_note:
+            self.look_quietly()
+        if self.e.locked:
             self.tell("Encrypted disks found", "Use 'Unlock disk...' to include them in the scan. For BitLocker you need the 48-digit recovery key.")
 
     def show_signatures(self):
@@ -520,16 +575,83 @@ class Window(Gtk.Window):
             self.e.message = "Ready"
         self.work(job, lambda _: self.show_signatures())
 
-    def update_engine(self):
+    def look_quietly(self):
+        """After the start, without blocking the window. Only news is shown."""
+        self.looking = "quiet"
+
+        def body():
+            try:
+                result = updates.find()
+            except Exception as err:
+                result = [], [f"{type(err).__name__}: {err}"]
+            GLib.idle_add(self.looked, result)
+        threading.Thread(target=body, daemon=True).start()
+
+    def looked(self, result):
+        """Ask as soon as nothing else is going on."""
+        if self.looking == "quiet" and not result[0]:
+            self.looking = ""
+        elif self.busy or any(w.get_visible() for w in Gtk.Window.list_toplevels() if w is not self):
+            GLib.timeout_add(2000, self.looked, result)
+        else:
+            self.looking = ""
+            self.offer_updates(result)
+        return False
+
+    def check_updates(self):
+        if self.looking:                # the check from the start is still running
+            self.looking = "asked"
+            self.e.message = "Looking for updates..."
+            return
+
         def job():
-            result = self.e.update_engine()
+            self.e.message = "Looking for updates..."
+            result = updates.find()
             self.e.message = "Ready"
             return result
+        self.work(job, self.offer_updates)
 
-        def done(result):
+    def offer_updates(self, result):
+        found, problems = result
+        if self.e.message == "Looking for updates...":
+            self.e.message = "Ready"
+        failed = "\n\nThis could not be checked:\n" + "\n".join(problems) if problems else ""
+        if not found:
+            self.tell("Not everything could be checked" if problems else "Everything is up to date", failed.strip(),
+                      Gtk.MessageType.WARNING if problems else Gtk.MessageType.INFO)
+            return
+        d = Gtk.Dialog(title="Updates", transient_for=self, modal=True)
+        d.set_keep_above(True)
+        d.add_button("Not now", Gtk.ResponseType.CANCEL)
+        d.add_button("Update", Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.OK)
+        area = d.get_content_area()
+        area.set_spacing(8)
+        area.set_border_width(12)
+        area.add(label("Updates are available. Install the ticked ones now?"))
+        ticks = {}
+        for key, title, text in found:
+            ticks[key] = Gtk.CheckButton(label=title, active=True)
+            area.add(ticks[key])
+            area.add(label(text, margin_start=28, max_width_chars=80))
+        area.add(label("Nothing is installed without your permission. You can turn this check off in Settings." + failed, max_width_chars=84))
+        d.show_all()
+        d.get_widget_for_response(Gtk.ResponseType.OK).grab_focus()
+        answer = d.run()
+        chosen = {key for key, tick in ticks.items() if tick.get_active()}
+        d.destroy()
+        if answer != Gtk.ResponseType.OK or not chosen:
+            return
+
+        def job():
+            texts = updates.install(chosen, self.e)
+            self.e.message = "Ready"
+            return texts
+
+        def done(texts):
             self.show_signatures()
-            self.tell("Programs are up to date" if result[0] else "Not everything was updated", result[1],
-                      Gtk.MessageType.INFO if result[0] else Gtk.MessageType.ERROR)
+            bad = any("NOT" in t for t in texts)
+            self.tell("Not everything was updated" if bad else "The updates are installed", "\n\n".join(texts), Gtk.MessageType.WARNING if bad else Gtk.MessageType.INFO)
         self.work(job, done)
 
     def refresh(self):
@@ -567,7 +689,8 @@ class Window(Gtk.Window):
             if running:
                 seconds = max((v.total - v.done) * (time.time() - v.began) / v.done for v in running)
                 self.bar.set_text(f"{done:.0f}%   {len(found)} detected   " + (f"about {seconds / 60:.0f} minutes left" if seconds > 90 else "almost done"))
-            self.state.set_text(e.message if e.message != "Scanning" else "   ".join(now) or "Scanning...")
+            heat = "" if e.cooling.now is None else f"{e.cooling.now:.0f} °C   " + ("" if e.cooling.go.is_set() else "PAUSED to cool down   ")
+            self.state.set_text(heat + (e.message if e.message != "Scanning" else "   ".join(now) or "Scanning..."))
         else:
             self.state.set_text(e.message)
             if self.busy:
@@ -768,6 +891,8 @@ class Window(Gtk.Window):
         entries[0].grab_focus()
         values = [e.get_text() for e in entries] if d.run() == Gtk.ResponseType.OK else None
         d.destroy()
+        while Gtk.events_pending():     # remove it from the screen before a slow password check
+            Gtk.main_iteration()
         return values
 
     def unlock(self):
@@ -795,10 +920,37 @@ class Window(Gtk.Window):
         self.work(job, lambda reason: self.tell("The disk could not be unlocked", reason, Gtk.MessageType.ERROR) if reason else None)
 
     def add_share(self):
-        address, user, password = SharePicker(self, self.e).ask()
+        if self.logins.exists() and not self.logins.unlocked:
+            values = self.form("Saved network logins", "Enter your administrator password to use your saved network logins. Choose 'Cancel' to type a login yourself.",
+                               [("Administrator password", True)], "Use saved logins")
+            if values and not self.logins.unlock(values[0]):
+                self.tell("The saved logins could not be opened", "The password is not correct. You can try again, or type the login yourself.", Gtk.MessageType.WARNING)
+        address, user, secret, remember = SharePicker(self, self.e, self.logins).ask()
+
+        def done(reason):
+            if reason:
+                self.tell("The share was not added", reason, Gtk.MessageType.ERROR)
+            elif user and remember:
+                self.remember_login(server_of(address), user, secret)
+            elif self.logins.unlocked and not remember:
+                self.logins.forget(server_of(address))
         if address:
-            self.work(lambda: self.e.add_share(address, user, password),
-                      lambda reason: self.tell("The share was not added", reason, Gtk.MessageType.ERROR) if reason else None)
+            self.work(lambda: self.e.add_share(address, user, secret), done)
+
+    def remember_login(self, server, user, secret):
+        text = "The share is connected. To remember its login, enter your administrator password. It encrypts the login on the USB stick."
+        while not self.logins.unlocked:
+            values = self.form("Remember this login", text, [("Administrator password", True)], "Remember")
+            if not values:
+                return
+            if not password.matches(values[0]):
+                text = "This is not your administrator password. Try again, or choose 'Cancel' to not remember the login."
+            elif not self.logins.unlock(values[0]):     # none yet, or from an earlier password
+                self.logins.create(values[0])
+        if self.logins.get(server) != (user, secret):
+            reason = self.logins.put(server, user, secret)
+            if reason:
+                self.tell("The login is not remembered", reason, Gtk.MessageType.WARNING)
 
     def remove_share(self):
         vol = self.disks.chosen()

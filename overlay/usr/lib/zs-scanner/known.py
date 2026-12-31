@@ -14,6 +14,7 @@ import time
 
 MAGIC = b"ZSKNOWN1"
 ENTRY = struct.Struct("<16sH")      # first half of the SHA-256, and the day it was scanned
+PARTLY = 0x8000                     # added to the day of files that are too complex to scan completely
 MOST = 4_000_000
 
 
@@ -41,15 +42,17 @@ class Known:
         if json.loads(data[12:12 + size])["setup"] != self.setup:
             return
         now = today()
-        self.files = {digest: day for digest, day in ENTRY.iter_unpack(data[12 + size:-32]) if 0 <= now - day < self.days}
+        self.files = {digest: day for digest, day in ENTRY.iter_unpack(data[12 + size:-32]) if 0 <= now - (day & ~PARTLY) < self.days}
 
     def has(self, digest):
-        return digest[:16] in self.files
+        """None, "clean" or "partly"."""
+        day = self.files.get(digest[:16])
+        return None if day is None else "partly" if day & PARTLY else "clean"
 
-    def add(self, digest):
+    def add(self, digest, partly=False):
         if self.days:
             with self.lock:
-                self.files[digest[:16]] = today()
+                self.files[digest[:16]] = today() | (PARTLY if partly else 0)
                 self.changed = True
 
     def save(self):
@@ -60,7 +63,7 @@ class Known:
             items = list(self.files.items())
             self.changed = False
         if len(items) > MOST:           # keep the newest
-            items = sorted(items, key=lambda x: -x[1])[:MOST]
+            items = sorted(items, key=lambda x: -(x[1] & ~PARTLY))[:MOST]
         head = json.dumps({"setup": self.setup}).encode()
         data = MAGIC + struct.pack("<I", len(head)) + head + b"".join(ENTRY.pack(*i) for i in items)
         os.makedirs(os.path.dirname(self.path), exist_ok=True)

@@ -13,7 +13,7 @@ vm_start() {
         sed -i "s/quiet loglevel=3/quiet loglevel=3 systemd.debug-shell=1 systemd.default_debug_tty=ttyS1 ${EXTRA:-}/; s/timeout=5/timeout=0/; ${MODE:+s/gfxmode=[^ ;]*/gfxmode=$MODE/g;} s/TIMEOUT 50/TIMEOUT 5/" "$N.cfg"
         mcopy -o -i "$N-usb.img@@1M" "$N.cfg" "::/$f"
     done
-    printf '{"own_signatures": 1, "terms_accepted": %s, "password_asked": 1}' "${TERMS:-1}" >"$N.json"; mcopy -o -i "$N-usb.img@@1M" "$N.json" ::/settings.json      # for the false alarm
+    printf '{"own_signatures": 1, "terms_accepted": %s, "password_asked": 1, "check_updates": %s}' "${TERMS:-1}" "${UPDATES:-0}" >"$N.json"; mcopy -o -i "$N-usb.img@@1M" "$N.json" ::/settings.json      # for the false alarm
     [[ -f disks/falsealarm.hdb ]] && mcopy -o -i "$N-usb.img@@1M" disks/falsealarm.hdb ::/signatures/
     fi
     local a=(-enable-kvm -cpu host -smp 4 -m 3072 -rtc "base=${RTC:-utc}" -display none -vga std -no-reboot -device qemu-xhci -device usb-tablet

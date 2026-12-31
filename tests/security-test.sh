@@ -35,7 +35,7 @@ RTC=localtime LIMIT=330 vm_start y "$IMG" uefi disks/windisk.img,snapshot=on,fil
 send sec1.sh 60 >s1.out; timeout 6 curl -s -m 5 -o /dev/null "http://127.0.0.1:$PORT/" && echo OPEN >fw.out || echo CLOSED >fw.out
 guest 'nft flush ruleset; echo flushed' 10 >/dev/null; timeout 6 curl -s -m 5 -o /dev/null "http://127.0.0.1:$PORT/" && echo "WITHOUT open" >>fw.out; guest 'nft -f /etc/nftables.conf; echo back' 10 >/dev/null
 send sec2.sh 130 >s2.out; shot sec-browser.png
-guest 'cd /run/zs-scanner/quarantine/Programs/debs && D=$(ls | head -1) && cp $D /tmp/ && cp $D zz_1.0_amd64.deb && printf X | dd of=zz_1.0_amd64.deb bs=1 seek=900 conv=notrunc status=none; sync; systemctl poweroff' 15 >/dev/null
+guest 'cd /run/zs-scanner/quarantine/Programs/debs && D=$(ls | head -1) && cp $D /tmp/ && cp $D zz_1.0_amd64.deb; sync; systemctl poweroff' 15 >/dev/null
 wait "$VM"; cat s1.out fw.out s2.out
 KEEP=1 RTC=localtime LIMIT=150 vm_start y "$IMG" uefi; sleep 60
 guest 'cat /run/zs-scanner/programs-status; test -x /usr/games/sl && echo "KEPT sl"; echo "correct horse 9" | runuser -u zero -- sudo -S -k -p "" id -un | sed "s/^/PW-KEPT /"; cat /home/zero/Desktop/own.txt; nft list ruleset | grep -c "policy drop"; tail -3 /usr/share/zs-scanner/programs.menu; grep -A8 Traceback /run/zs-desktop.log' 30 >s3.out; kill "$VM"; echo '--- second start'; cat s3.out; rm -f y-usb.img
@@ -48,5 +48,5 @@ check s1.out '^PW-SHORT Use at least' 'short password is refused'; check s1.out 
 grep -q 'SUDO-BAD root' s1.out && { echo 'FAIL security: wrong password is refused'; RC=1; } || echo 'PASS security: wrong password is refused'
 check fw.out '^CLOSED' 'firewall blocks connections from outside'; check fw.out '^WITHOUT open' 'the firewall is what blocked it'; check s2.out '^OUT 200' 'connections to the outside work'
 check s2.out '^BROWSER web web' 'the browser runs as its own limited user'
-check s3.out '^KEPT sl' 'an installed program is still there after a restart'; check s3.out 'zz_1.0_amd64.deb is not a genuine' 'an altered program package is refused'
+check s3.out '^KEPT sl' 'an installed program is still there after a restart'; check s3.out '1 package.s. set up from the stick' 'packages outside the complete set are ignored'
 check s3.out '^PW-KEPT root' 'the password is still valid after a restart'; check s3.out '^mine' 'your files are still there after a restart'; exit $RC

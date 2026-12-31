@@ -40,6 +40,14 @@ def change(password):
     return ""
 
 
+def matches(password):
+    """True if this is the administrator password."""
+    if not is_set() or "\n" in password:
+        return False
+    run = subprocess.run(["runuser", "-u", USER, "--", "sudo", "-S", "-k", "-p", "", "true"], input=password.encode() + b"\n", capture_output=True, timeout=30)
+    return run.returncode == 0
+
+
 def load():
     try:
         with open(KEPT, encoding="ascii") as f:

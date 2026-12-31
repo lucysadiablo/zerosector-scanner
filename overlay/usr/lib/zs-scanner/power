@@ -4,7 +4,7 @@
 # Restart or turn off, whatever the scanner is doing. Usage: power reboot|poweroff
 what=${1:-poweroff}; [[ $what == reboot || $what == poweroff ]] || exit 2
 # Files being moved to quarantine are the one thing worth waiting for.
-for ((i = 0; i < 120; i++)); do [[ -e /run/zs-scanner/moving ]] || break; sleep 1; done
+for ((i = 0; i < 600; i++)); do [[ -e /run/zs-scanner/moving ]] || break; sleep 1; done
 # If something still hangs, the computer goes down anyway.
 systemd-run --quiet --unit="zs-force-$what" --property=DefaultDependencies=no --property=KillMode=none \
     /bin/sh -c "sleep 25; sync; systemctl --force --force $what" 2>/dev/null

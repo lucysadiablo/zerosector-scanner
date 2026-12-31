@@ -20,12 +20,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import clock
+import cooling
 import dynamic
 import engineupdate
 import firewall
 import integrity
 import known
-import neohtop
 import network
 import options
 import systemfiles
@@ -54,7 +54,7 @@ MEDIA = re.compile(rb"\.(mp4|m4v|m4a|m4b|mov|3gp|mkv|mka|webm|avi|wav|wma|wmv|as
 MEDIA_START = re.compile(rb"....(ftyp|moov|mdat|wide|free)|\x1a\x45\xdf\xa3|(RIFF|RF64)....(AVI |WAVE)|\x30\x26\xb2\x75\x8e\x66\xcf\x11|FLV\x01"
                          rb"|ID3[\x02-\x04]|\xff[\xe2-\xff][^\xf0-\xff]|fLaC|OggS|\x00\x00\x01[\xba\xb3]|\x47.{187}\x47.{187}\x47|.{4}\x47.{191}\x47.{191}\x47", re.S)
 # 0 means no limit, automatic, full scan, and never reuse results
-DEFAULTS = {"media_limit_mb": 500, "threads": 0, "scan_type": 0, "skip_genuine": 1, "reuse_days": 7, "own_signatures": 0, "terms_accepted": 0, "password_asked": 0}
+DEFAULTS = {"media_limit_mb": 500, "threads": 0, "scan_type": 0, "skip_genuine": 1, "reuse_days": 7, "own_signatures": 0, "terms_accepted": 0, "password_asked": 0, "power": cooling.BALANCED, "hottest": 85, "check_updates": 1}
 FULL, QUICK, RECENT = 0, 1, 2
 RECENT_DAYS = 30
 BIG = 32 * MIB                  # scanned last, so that a few huge files do not hold up all others
@@ -159,6 +159,7 @@ class Engine:
         self.threads = 1
         self.last_report = None
         self.clamd_setting = None
+        self.cooling = cooling.Cooling()
         self.dynamic, self.mirrored, self.known, self.screen = {}, set(), None, ""
         self.settings = self._load_settings()
         self.lock = threading.Lock()
@@ -264,6 +265,8 @@ class Engine:
                 if key in seen:                 # a RAID or multi-disk volume shows up once per disk
                     if seen[key]:
                         seen[key].parents += [p for p in parents + [dev] if p not in seen[key].parents and p != seen[key].dev]
+                elif (node["parttype"] or "").lower() in dynamic.PARTS and (self.dynamic or self.unopened):
+                    pass                        # its volumes are listed on their own
                 elif fs in SCANNABLE:
                     seen[key] = vol
                     volumes.append(vol)
@@ -271,8 +274,6 @@ class Engine:
                     seen[key] = None
                     if not children:
                         locked.append(vol)
-                elif (node["parttype"] or "").lower() in dynamic.PARTS and (self.dynamic or self.unopened):
-                    pass                        # its volumes are listed on their own
                 elif not IGNORED.match(fs) and not children and size > 256 * MIB:
                     seen[key] = None
                     if fs or not node["parttype"] or node["type"] != "disk":
@@ -338,7 +339,7 @@ class Engine:
             return network.list_shares(address, login)
 
     def add_share(self, path, user="", password=""):
-        """Connect read-only. The address is remembered on the stick, the password never."""
+        """Connect read-only. The address is remembered on the stick. See vault.py for logins."""
         path = "/" + "/".join(p for p in path.strip().replace("\\", "/").split("/") if p)
         path = "/" + path
         if not re.match(r"^//[^/,\s]+/[^,]+$", path):
@@ -582,21 +583,6 @@ class Engine:
             return ""
         return text if "not used" in text else ""
 
-    def update_engine(self):
-        """(good, message)"""
-        self.message = "Looking for a newer ClamAV engine..."
-        clock.fix()
-        try:
-            good, text = True, engineupdate.update(self._on_usb)[1]
-        except (engineupdate.Problem, OSError, subprocess.TimeoutExpired) as err:
-            good, text = False, str(err)
-        self.message = "Looking for a newer NeoHtop..."
-        try:
-            text += "\n\n" + neohtop.update()
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as err:
-            good, text = False, text + f"\n\nNeoHtop could not be updated: {err}"
-        return good, text
-
     def update_signatures(self):
         def state():
             return {n: (os.stat(f"{DB}/{n}").st_size, os.stat(f"{DB}/{n}").st_mtime)
@@ -676,7 +662,7 @@ class Engine:
         return ""
 
     def _engine_setting(self):
-        return self.settings["threads"], tuple(sorted(self.settings["engine"].items()))
+        return self.settings["threads"], self.settings["power"], tuple(sorted(self.settings["engine"].items()))
 
     def start_clamd(self):
         problem = self.check_integrity()
@@ -691,7 +677,7 @@ class Engine:
         with open("/proc/meminfo", encoding="ascii") as f:
             free = next(int(line.split()[1]) // 1024 for line in f if line.startswith("MemAvailable"))
         # The signatures need about 1.5 GB, then allow about 300 MB per scanning thread.
-        wanted = self.settings["threads"] or min(os.cpu_count() or 1, MAX_THREADS)
+        wanted = self.settings["threads"] or cooling.threads(self.settings["power"])
         self.threads = max(1, min(wanted, (free - 1500) // 300, MAX_THREADS))
         self.clamd_setting = self._engine_setting()
         with open("/etc/clamav/clamd.conf.in", encoding="utf-8") as f:
@@ -699,7 +685,7 @@ class Engine:
         with open("/etc/clamav/clamd.conf", "w", encoding="utf-8") as f:
             f.write(text)
         self._clear_unpacked()
-        code, out, err = run("clamd", timeout=300)
+        code, out, err = run("nice", "-n", "10", "clamd", timeout=300)      # the desktop comes first
         for _ in range(120):
             if self._ping():
                 return ""
@@ -788,20 +774,28 @@ class Engine:
         limit = self.settings["media_limit_mb"] * MIB
         if limit and size > limit and MEDIA.search(os.fsencode(rel)) and MEDIA_START.match(os.pread(fd, 600, 0)):
             return "media"
+        if size > self.settings["engine"].get("MaxFileSize", options.ALL["MaxFileSize"][1]) * MIB:
+            return "Heuristics.Limits.Exceeded.MaxFileSize FOUND"       # the engine would refuse it, so do not even read it
         digest = None
         if (proof or self.known) and size <= trust.LARGEST:
             digest, genuine = trust.check(fd, proof)
             if genuine:
                 return "genuine"
-            if self.known and self.known.has(digest):
-                return "known"
+            before = self.known.has(digest) if self.known else None
+            if before:
+                return "known" if before == "clean" else "Heuristics.Limits.Exceeded.Before FOUND"
         answer = self._ask_clamd(fd)
         if answer == "OK" and digest and self.known:
             self.known.add(digest)
+        elif digest and self.known and answer.startswith("Heuristics.Limits.Exceeded"):
+            self.known.add(digest, partly=True)
         return answer
 
     def _scan_file(self, vol, root, rel, slots, proof, later):
         try:
+            while not self.cooling.go.wait(1):          # too hot
+                if self.stop.is_set():
+                    return
             if self.stop.is_set():
                 return
             vol.current = rel
@@ -882,7 +876,7 @@ class Engine:
             proof = None
             if self.settings["skip_genuine"] and vol.fs == "ntfs":
                 vol.status = "Reading Microsoft's lists of genuine files..."
-                proof = trust.Trust(root, self.stop, os.cpu_count() or 1)
+                proof = trust.Trust(root, self.stop, self.threads)
                 proof = proof if proof.enabled else None
                 vol.status = "Scanning"
             later = []
@@ -952,6 +946,7 @@ class Engine:
             place = QUARANTINE + "/results" if os.path.ismount(QUARANTINE) else RUN
             self.known = known.Known(f"{place}/{KNOWN_FILE}", setup, self.settings["reuse_days"]) if self.settings["reuse_days"] else None
             self.message = "Scanning"
+            self.cooling.begin(self.settings["power"], self.settings["hottest"])
             saver = threading.Thread(target=self._save_results, daemon=True)
             saver.start()
             # Partitions of one disk take turns. Different disks run side by side.
@@ -974,6 +969,7 @@ class Engine:
             self._report(volumes)
             return True
         finally:
+            self.cooling.end()
             self.scanning = False
             self._flag("scanning", False)
             self._save_known()
@@ -1243,6 +1239,7 @@ class Engine:
                 f"Signatures: {self.signature_date()} ({self.signature_note})", "Integrity: the engine files match their SHA-256 checksums, and ClamAV's signature on the database is valid",
                 *("  " + c for c in self.checked), "Secure Boot: " + self.secure_boot(),
                 f"Scanning threads: {self.threads}",
+                "Processor temperature: " + self.cooling.describe(),
                 "Firewall: " + firewall.describe(),
                 "Scan type: " + ("full", "quick, only the places and file types malware usually uses", f"only files changed in the last {RECENT_DAYS} days")[self.settings["scan_type"]]]
         if self.screen:

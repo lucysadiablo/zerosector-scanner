@@ -11,9 +11,9 @@ if [[ ! -f disks/busy.img ]]; then
     umount "$M"; rmdir "$M"; mv busy.tmp disks/busy.img
 fi
 LIMIT=170 vm_start b "$IMG" bios disks/busy.img,snapshot=on,file.locking=off
-sleep 45; shot stop-1.png; click 281 781; sleep 25; shot stop-2.png
+sleep 45; shot stop-1.png; click 281 762; sleep 25; shot stop-2.png
 guest 'echo "my notes" >/home/zero/Desktop/notes.txt; echo "CLAMD $(ps -C clamd -o pcpu= | tr -d " ")"; mount | grep -c "on /home/zero/Desktop type fuse"' 15 >b.out; cat b.out
-s=$SECONDS; click 1648 883; sleep 1.5; shot stop-3.png; key tab; key tab; key ret; sleep 0.5       # Turn off..., during the scan
+s=$SECONDS; click 1648 864; sleep 1.5; shot stop-3.png; key tab; key tab; key ret; sleep 0.5       # Turn off..., during the scan
 for ((i = 0; i < 60; i++)); do kill -0 "$VM" 2>/dev/null || break; sleep 1; done; took=$((SECONDS - s))
 if kill -0 "$VM" 2>/dev/null; then echo 'FAIL turns off during a busy scan'; shot stop-4.png; kill "$VM"; RC=1; else echo "PASS turns off during a busy scan, in $took s"; fi
 L=$(losetup -fP --show -r b-usb.img); M=$(mktemp -d); sleep 1; mount -t exfat -o ro "${L}p2" "$M"

@@ -54,7 +54,7 @@ PKGS=(linux-image-amd64 initramfs-tools live-boot live-boot-initramfs-tools zstd
     clamav clamav-daemon clamdscan clamav-freshclam
     cryptsetup-bin dmsetup lvm2 mdadm ldmtool btrfs-progs ntfs-3g fuse3 fdisk exfatprogs cifs-utils smbclient osslsigncode
     xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-input-libinput xinit x11-xserver-utils x11-xkb-utils xkb-data
-    icewm pcmanfm lxterminal mousepad synaptic gparted htop epiphany-browser nftables sudo bindfs libglib2.0-bin libwebkit2gtk-4.1-0 libayatana-appindicator3-1 dosfstools e2fsprogs xfsprogs f2fs-tools tzdata python3 python3-gi gir1.2-gtk-3.0 dbus-daemon
+    icewm pcmanfm lxterminal mousepad synaptic gparted htop epiphany-browser nftables sudo bindfs python3-cryptography libglib2.0-bin libwebkit2gtk-4.1-0 libayatana-appindicator3-1 dosfstools e2fsprogs xfsprogs f2fs-tools tzdata python3 python3-gi gir1.2-gtk-3.0 dbus-daemon
     adwaita-icon-theme adwaita-icon-theme-legacy librsvg2-common fonts-dejavu-core)
 # REUSE=1 skips the package download when nothing about the packages changed (for testing).
 BASE=$WORK.base.tar KEY=$(printf "%s\n" "${PKGS[@]}" | sha256sum | cut -c1-16)
@@ -91,7 +91,7 @@ mkdir -p "$ROOT/home/zero/Templates"; chroot "$ROOT" chown -R zero:zero /home/ze
 chroot "$ROOT" glib-compile-schemas --strict /usr/share/glib-2.0/schemas
 chmod 440 "$ROOT/etc/sudoers.d/zerosector"; chroot "$ROOT" visudo -cq
 chmod 755 "$ROOT"/usr/local/sbin/zs-scanner-text "$ROOT"/usr/local/sbin/zs-scan-batch "$ROOT"/usr/lib/zs-scanner/{start,session,show,main.py}
-chmod 755 "$ROOT"/usr/lib/zs-scanner/{power,packages,editor,browser,programs.py,as-admin,askpass.py,password.py,partitions.py,user-session,taskmanager,neohtop.py,firewall.py,add-icons.py}
+chmod 755 "$ROOT"/usr/lib/zs-scanner/{power,packages,editor,browser,programs.py,as-admin,askpass.py,password.py,partitions.py,user-session,taskmanager,neohtop.py,firewall.py,add-icons.py,notice.py}
 chroot "$ROOT" dpkg-query -W -f '${Package}\t${Architecture}\t${Version}\n' >"$ROOT/usr/share/zs-scanner/built-in-packages"
 date +%s >"$ROOT/usr/share/zs-scanner/build-date"
 cp "$HERE/VERSION" "$ROOT/usr/share/zs-scanner/version"
@@ -189,19 +189,28 @@ insmod gfxterm
 # Secure Boot only allows the font inside the signed boot loader.
 if loadfont (memdisk)/fonts/unicode.pf2; then terminal_output gfxterm
 elif loadfont unicode; then terminal_output gfxterm; fi
+# An update that was interrupted between two names leaves only the old folder.
+set zs=live
+if [ ! -f /live/vmlinuz ]; then if [ -f /live.old/vmlinuz ]; then set zs=live.old; fi; fi
 menuentry "ZeroSector Scanner" {
-    linux /live/vmlinuz $ARGS quiet loglevel=3
-    initrd /live/initrd
+    linux /\$zs/vmlinuz $ARGS live-media-path=/\$zs quiet loglevel=3
+    initrd /\$zs/initrd
 }
 menuentry "Scan everything automatically (skips encrypted disks)" {
-    linux /live/vmlinuz $ARGS quiet loglevel=3 zs.auto=1
-    initrd /live/initrd
+    linux /\$zs/vmlinuz $ARGS live-media-path=/\$zs quiet loglevel=3 zs.auto=1
+    initrd /\$zs/initrd
 }
 menuentry "Text menus (if the desktop does not appear)" {
     if [ "\$grub_platform" = pc ]; then set gfxpayload=text; fi
-    linux /live/vmlinuz $ARGS zs.text=1
-    initrd /live/initrd
+    linux /\$zs/vmlinuz $ARGS live-media-path=/\$zs zs.text=1
+    initrd /\$zs/initrd
 }
+if [ -f /live.old/vmlinuz ]; then
+menuentry "Previous version (if the update does not work)" {
+    linux /live.old/vmlinuz $ARGS live-media-path=/live.old quiet loglevel=3
+    initrd /live.old/initrd
+}
+fi
 EOF
 # Legacy BIOS: SYSLINUX starts GRUB, which shows the same menu.
 G=/usr/lib/grub/i386-pc

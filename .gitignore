@@ -8,3 +8,5 @@ distributor.txt
 *.qcow2
 __pycache__/
 *.zip
+# The secret half of the signing key
+release.key

@@ -5,6 +5,10 @@
 
   programs.py save      after an installation: copy the packages to the stick
   programs.py restore   at start-up: check Debian's signature on each package, then install them
+  programs.py reset     remove all programs that the user installed
+
+All or nothing: a list of the complete set is written last. Packages without it, for example
+because the computer was turned off while they were being saved, are never installed.
 
 Packages that belong to the start-up of the system are left out. They change only with a new
 version of ZeroSector Scanner, so that a bad update cannot stop the stick from starting.
@@ -28,6 +32,9 @@ STORE = PLACE + "/Programs"
 STATUS = "/run/zs-scanner/programs-status"
 MENU = "/usr/share/zs-scanner/programs.menu"       # not writable for the desktop user
 MARK = "# Installed by you\n"
+SET = STORE + "/complete-set.txt"        # SHA-256 and name of every package that belongs together
+MOVING = "/run/zs-scanner/moving"           # restarting waits while this exists
+MANY = 40
 FIXED = re.compile(r"^(linux-(image|headers|base|modules)|initramfs-tools|live-boot|live-config|systemd|udev|libsystemd|libudev|grub|shim|syslinux|"
                    r"clamav|clamdscan|libclamav|dpkg$|apt$|libapt|base-files|nftables|libnftables)")
 
@@ -52,74 +59,151 @@ def file_name(name, arch, version):
     return f"{name}_{version.replace(':', '%3a')}_{arch}.deb"
 
 
+def notice(title, text):
+    engineupdate.run("systemd-run", "--quiet", "--collect", "--uid=zero", "--gid=zero", "--setenv=DISPLAY=:0", "--setenv=HOME=/home/zero",
+                     "--setenv=XDG_RUNTIME_DIR=/run/zs-user", "/usr/bin/python3", "/usr/lib/zs-scanner/notice.py", title, text)
+
+
+def extras():
+    base = built_in()
+    return {k: v for k, v in present().items() if base.get(k) != v and not FIXED.match(k[0])}
+
+
+def fits_together(files):
+    """Empty string if these packages can be installed as they are, else apt's explanation."""
+    code, out, err = engineupdate.run("apt-get", "-s", "--no-download", "-o", "Dir::Etc::sourcelist=/dev/null", "-o", "Dir::Etc::sourceparts=/dev/null",
+                                      "-o", "Dir::State::lists=/run/zs-scanner/no-lists", "install", *files)
+    if code or re.search(r"^Remv ", out, re.M):
+        return (err or "it would remove parts of the system").strip()[-300:]
+    return ""
+
+
 def save():
     """Make the store match what is installed beyond the built-in packages."""
     if not os.path.ismount(PLACE):
         say("not saved: the stick has no space for programs")
         return
-    base = built_in()
-    extra = {k: v for k, v in present().items() if base.get(k) != v and not FIXED.match(k[0])}
+    extra = extras()
     debs, lists = STORE + "/debs", STORE + "/lists"
     os.makedirs(debs, exist_ok=True)
     os.makedirs(lists, exist_ok=True)
-    wanted = set()
-    for (name, arch), version in extra.items():
-        deb = file_name(name, arch, version)
-        stored = deb.replace("%3a", "_")            # no special characters on the stick
-        wanted.add(stored)
-        if os.path.exists(f"{debs}/{stored}"):
-            continue
-        source = f"/var/cache/apt/archives/{deb}"
-        if not os.path.exists(source):
-            engineupdate.run("apt-get", "download", f"{name}:{arch}={version}" if arch != "all" else f"{name}={version}", cwd="/var/cache/apt/archives")
-        if not os.path.exists(source):
-            say(f"{name} could not be saved")
-            continue
-        if os.path.getsize(source) + (64 << 20) > shutil.disk_usage(PLACE).free:
-            say("not everything was saved: the stick is full")
-            break
-        shutil.copyfile(source, f"{debs}/new.tmp")
-        os.replace(f"{debs}/new.tmp", f"{debs}/{stored}")
-    for old in os.listdir(debs):
-        if old not in wanted:
-            os.unlink(f"{debs}/{old}")
-    if wanted:                                      # Debian's signed lists, to check the packages later
-        fresh = [p for p in glob.glob("/var/lib/apt/lists/*") if re.search(r"_InRelease$|_main_binary-amd64_Packages(\.\w+)?$", p)]
-        if fresh:
-            for old in os.listdir(lists):
-                os.unlink(f"{lists}/{old}")
-            for path in fresh:
-                shutil.copyfile(path, f"{lists}/{os.path.basename(path)}")
-    clock.remember(STORE + "/time")
-    os.sync()
-    say(f"{len(wanted)} package(s) are kept on the stick")
+    many = len([1 for (n, a), v in extra.items() if not os.path.exists(f"{debs}/{file_name(n, a, v).replace('%3a', '_')}")]) > MANY
+    open(MOVING, "w", encoding="ascii").close()
+    # Writing every block at once is safe but slow. Here the list at the end makes it safe.
+    engineupdate.run("mount", "-o", "remount,async", PLACE)
+    try:
+        if many:
+            notice("Saving programs on the USB stick", f"{len(extra)} packages are being saved. Please do not turn off the computer or remove the stick. "
+                   "You will see a message when it is finished.")
+        problem = _copy(extra, debs, lists)
+    finally:
+        os.sync()
+        engineupdate.run("mount", "-o", "remount,sync", PLACE)
+        if os.path.exists(MOVING):
+            os.unlink(MOVING)
+    if problem:
+        say("not saved: " + problem)
+        notice("The new programs were not saved", f"They work until the next restart. {problem}")
+        return
+    say(f"{len(extra)} package(s) are kept on the stick")
+    if many:
+        notice("The programs are saved", "They will be there after a restart.")
     offer_icons(menu())
 
 
+def _copy(extra, debs, lists):
+    """Copies what is missing, then replaces the list of the complete set. Returns the problem."""
+    wanted = {}
+    for (name, arch), version in extra.items():
+        deb = file_name(name, arch, version)
+        stored = deb.replace("%3a", "_")            # no special characters on the stick
+        source = f"/var/cache/apt/archives/{deb}"
+        if not os.path.exists(f"{debs}/{stored}"):
+            if not os.path.exists(source):
+                engineupdate.run("apt-get", "download", f"{name}:{arch}={version}" if arch != "all" else f"{name}={version}", cwd="/var/cache/apt/archives")
+            if not os.path.exists(source):
+                return f"The package {name} could not be found."
+            if os.path.getsize(source) + (64 << 20) > shutil.disk_usage(PLACE).free:
+                return "The stick is full."
+            shutil.copyfile(source, f"{debs}/new.tmp")
+            os.replace(f"{debs}/new.tmp", f"{debs}/{stored}")
+        wanted[stored] = engineupdate.sha256(f"{debs}/{stored}")
+    fresh = [p for p in glob.glob("/var/lib/apt/lists/*") if re.search(r"_InRelease$|_main_binary-amd64_Packages(\.\w+)?$", p)]
+    if wanted and fresh:                            # Debian's signed lists, to check the packages later
+        for old in os.listdir(lists):
+            os.unlink(f"{lists}/{old}")
+        for path in fresh:
+            shutil.copyfile(path, f"{lists}/{os.path.basename(path)}")
+    clock.remember(STORE + "/time")
+    os.sync()
+    with open(SET + ".new", "w", encoding="utf-8") as f:
+        f.writelines(f"{digest}  {name}\n" for name, digest in sorted(wanted.items()))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(SET + ".new", SET)                   # from here on, the new set counts
+    for old in os.listdir(debs):
+        if old not in wanted:
+            os.unlink(f"{debs}/{old}")
+    return ""
+
+
 def restore():
-    found = glob.glob(STORE + "/debs/*.deb")
-    if not found:
+    try:
+        with open(SET, encoding="utf-8") as f:
+            chosen = dict(reversed(line.rstrip("\n").split("  ", 1)) for line in f if line.strip())
+    except FileNotFoundError:
+        if os.path.isdir(STORE + "/debs") and os.listdir(STORE + "/debs"):
+            say("incomplete set, nothing was installed")
+            notice("Your installed programs were not set up", "They were not saved completely, probably because the computer was turned off too early. "
+                   "The system itself is fine. Please install them again.")
         return
-    clock.not_before(STORE + "/time")
-    digests = {deb: engineupdate.sha256(deb) for deb in found}
-    trusted = engineupdate.trusted_packages(STORE + "/lists", digests.values())
-    good = []
-    base = {k[0]: v for k, v in built_in().items()}
-    for deb, digest in digests.items():
-        if digest not in trusted:
-            say(f"{os.path.basename(deb)} is not a genuine Debian package and was not installed")
-            continue
-        name, version = trusted[digest]
-        if FIXED.match(name) or (name in base and not engineupdate.newer(version, base[name])):
-            continue
-        good.append(deb)
-    if good:
-        code, out, err = engineupdate.run("dpkg", "--force-confdef", "--force-confold", "-i", *good, timeout=900)
-        if code:
-            engineupdate.run("dpkg", "--configure", "-a")
-            say("some programs could not be set up: " + (err or out).strip()[-300:])
-        say(f"{len(good)} package(s) set up from the stick")
+    if not chosen:
+        return
+    problem = _install(chosen)
+    if problem:
+        say("nothing was installed: " + problem)
+        notice("Your installed programs were not set up", f"{problem}\n\nThe system itself is fine. Install the programs again, or choose "
+               "'Remove installed programs' in the menu.")
     menu()
+
+
+def _install(chosen):
+    """Installs the whole set or nothing. Returns the problem."""
+    clock.not_before(STORE + "/time")
+    files = {}
+    for name, digest in chosen.items():
+        path = f"{STORE}/debs/{name}"
+        if "/" in name or not os.path.isfile(path) or engineupdate.sha256(path) != digest:
+            return f"The package {name[:60]} is missing or damaged."
+        files[path] = digest
+    trusted = engineupdate.trusted_packages(STORE + "/lists", files.values())
+    base = {k[0]: v for k, v in built_in().items()}
+    good = []
+    for path, digest in files.items():
+        if digest not in trusted:
+            return f"{os.path.basename(path)} is not a genuine Debian package."
+        name, version = trusted[digest]
+        if not FIXED.match(name) and (name not in base or engineupdate.newer(version, base[name])):
+            good.append(path)
+    if not good:
+        return ""
+    problem = fits_together(good)
+    if problem:
+        return "The packages do not fit together: " + problem
+    code, out, err = engineupdate.run("dpkg", "--force-confdef", "--force-confold", "-i", *good, timeout=1800)
+    if code:
+        engineupdate.run("dpkg", "--configure", "-a", timeout=1800)
+        return "Some packages could not be set up. Restart to get a clean system. " + (err or out).strip()[-200:]
+    say(f"{len(good)} package(s) set up from the stick")
+    return ""
+
+
+def reset():
+    """Asked for with 'Remove installed programs' in the menu."""
+    shutil.rmtree(STORE, ignore_errors=True)
+    os.sync()
+    say("all installed programs were removed from the stick")
+    notice("Installed programs removed", "They are gone from the USB stick. Restart to get the original system.")
 
 
 def offer_icons(paths):
@@ -174,7 +258,7 @@ if __name__ == "__main__":
     with open("/run/zs-scanner/programs.lock", "w", encoding="ascii") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            {"save": save, "restore": restore}[sys.argv[1]]()
+            {"save": save, "restore": restore, "reset": reset}[sys.argv[1]]()
         except (engineupdate.Problem, OSError, ValueError, subprocess.TimeoutExpired) as err:
             say(f"{sys.argv[1]} failed: {err}")
             sys.exit(1)

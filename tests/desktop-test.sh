@@ -45,7 +45,7 @@ key ctrl-alt-delete; sleep 20; shot desk-1.png; send d3.sh 30 >>o1.out
 colours=$(convert desk-1.png -crop 600x300+40+200 +repage -format '%k' info:); echo "COLOURS $colours" >>o1.out
 guest 'cd /usr/lib/zs-scanner; echo 1.0.0 >/run/zs-scanner/neohtop-version; echo "NEO $(python3 neohtop.py update)"; ls -la /usr/local/bin/NeoHtop; echo "NEO2 $(python3 neohtop.py update)"' 40 >>o1.out
 send d2.sh 90 >o3.out; shot desk-2.png; key tab; key tab; key ret; sleep 3
-guest 'ls /home/zero/Desktop; grep -A6 Traceback /run/zs-desktop.log' 8 >o4.out; click 1694 183; sleep 1; shot desk-3.png; kill "$VM"; rm -f t-usb.img; cat o1.out o2.out o3.out o4.out
+guest 'ls /home/zero/Desktop; grep -A6 Traceback /run/zs-desktop.log' 8 >o4.out; click 1694 164; sleep 1; shot desk-3.png; kill "$VM"; rm -f t-usb.img; cat o1.out o2.out o3.out o4.out
 check o1.out '^TEXT .*mousepad' 'Mousepad is the standard program for text files'; check o1.out '^OPENED zero .*mousepad' 'a text file opens directly'
 check o1.out "^PORTS \['22', '80', '8000-8010'\]" 'port lists are understood'; grep -q 'BAD accepted' o1.out && { echo 'FAIL desktop: wrong ports are refused'; RC=1; } || echo 'PASS desktop: wrong ports are refused'
 check o1.out '^NOW on, nothing can connect' 'firewall blocks everything at first'; check o1.out '^NOW2 on, only the ports chosen' 'chosen ports are active'

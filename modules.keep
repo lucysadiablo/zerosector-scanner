@@ -26,6 +26,11 @@
 ^drivers/input/(evdev|input-leds|ff-memless)
 ^drivers/platform/surface/
 
+# Processor temperature and speed
+^drivers/hwmon/(coretemp|k10temp)\.ko
+^drivers/thermal/intel/x86_pkg_temp_thermal\.ko
+^drivers/cpufreq/
+
 # Wired networking for signature updates
 ^drivers/net/(ethernet|phy|mdio|usb|pcs)/
 ^drivers/net/[^/]*$

@@ -15,8 +15,10 @@ bash tests/make-disks.sh "$W/disks" >"$W/disks.out" 2>&1 && bash tests/make-bitl
 fi
 if want systemfiles; then python3 -B tests/test-systemfiles.py >"$W/systemfiles.out" 2>&1; show systemfiles $?; fi
 if want media; then python3 tests/test-media.py >"$W/media.out" 2>&1; show media $?; fi
+if want cooling; then python3 tests/test-cooling.py >"$W/cooling.out" 2>&1; show cooling $?; fi
 if want network; then python3 tests/test-network.py >"$W/network.out" 2>&1; show network $?; fi
 if want options; then bash tests/test-options.sh /root/work/build/root >"$W/options.out" 2>&1; show options $?; fi
+if want vault; then python3 -B tests/test-vault.py >"$W/vault.out" 2>&1; show vault $?; fi
 if want readonly; then free_memory; bash tests/run-tests.sh "$IMG" "$W" >"$W/readonly.out" 2>&1; show readonly $?; fi
 if want menu || want engine; then free_memory
     bash tests/menu-test.sh "$IMG" "$W" >"$W/menu.out" 2>&1 & a=$!
@@ -26,7 +28,10 @@ if want quarantine; then free_memory; bash tests/quarantine-test.sh "$IMG" "$W" 
 if want dynamic; then bash tests/test-dynamic.sh "$W" >"$W/dynamic.out" 2>&1; show dynamic $?; fi
 if want security; then free_memory; bash tests/security-test.sh "$IMG" "$W" >"$W/security.out" 2>&1; show security $?; fi
 if want desktop; then free_memory; bash tests/desktop-test.sh "$IMG" "$W" >"$W/desktop.out" 2>&1; show desktop $?; fi
+if want programs; then free_memory; bash tests/programs-test.sh "$IMG" "$W" >"$W/programs.out" 2>&1; show programs $?; fi
 if want package; then free_memory; bash tests/package-test.sh "$IMG" "$W" >"$W/package.out" 2>&1; show package $?; fi
+if want logins; then free_memory; bash tests/logins-test.sh "$IMG" "$W" >"$W/logins.out" 2>&1; show logins $?; fi
+if want selfupdate; then free_memory; bash tests/selfupdate-test.sh "$IMG" "$W" >"$W/selfupdate.out" 2>&1; show selfupdate $?; fi
 if want stop; then free_memory; bash tests/stop-test.sh "$IMG" "$W" >"$W/stop.out" 2>&1; show stop $?; fi
 if want gui; then free_memory; bash tests/gui-test.sh "$IMG" "$W" >"$W/gui.out" 2>&1; show gui $?; fi
 rm -f "$W"/*-usb.img; rm -rf "$W/q" "$W/r"
