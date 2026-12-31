@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 lucysadiablo
 # The desktop folder is kept on the USB stick.
-cd /root/Desktop && exec mousepad "$@"
+cd /home/zero/Desktop && exec mousepad "$@"

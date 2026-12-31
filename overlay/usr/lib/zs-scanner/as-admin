@@ -1,0 +1,6 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 lucysadiablo
+# Runs a program with full rights, after asking for the administrator password in a window.
+export SUDO_ASKPASS=/usr/lib/zs-scanner/askpass.py
+exec sudo -A "$@"

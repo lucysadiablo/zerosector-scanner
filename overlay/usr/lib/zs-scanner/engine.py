@@ -22,8 +22,10 @@ from concurrent.futures import ThreadPoolExecutor
 import clock
 import dynamic
 import engineupdate
+import firewall
 import integrity
 import known
+import neohtop
 import network
 import options
 import systemfiles
@@ -52,7 +54,7 @@ MEDIA = re.compile(rb"\.(mp4|m4v|m4a|m4b|mov|3gp|mkv|mka|webm|avi|wav|wma|wmv|as
 MEDIA_START = re.compile(rb"....(ftyp|moov|mdat|wide|free)|\x1a\x45\xdf\xa3|(RIFF|RF64)....(AVI |WAVE)|\x30\x26\xb2\x75\x8e\x66\xcf\x11|FLV\x01"
                          rb"|ID3[\x02-\x04]|\xff[\xe2-\xff][^\xf0-\xff]|fLaC|OggS|\x00\x00\x01[\xba\xb3]|\x47.{187}\x47.{187}\x47|.{4}\x47.{191}\x47.{191}\x47", re.S)
 # 0 means no limit, automatic, full scan, and never reuse results
-DEFAULTS = {"media_limit_mb": 500, "threads": 0, "scan_type": 0, "skip_genuine": 1, "reuse_days": 7, "own_signatures": 0, "terms_accepted": 0}
+DEFAULTS = {"media_limit_mb": 500, "threads": 0, "scan_type": 0, "skip_genuine": 1, "reuse_days": 7, "own_signatures": 0, "terms_accepted": 0, "password_asked": 0}
 FULL, QUICK, RECENT = 0, 1, 2
 RECENT_DAYS = 30
 BIG = 32 * MIB                  # scanned last, so that a few huge files do not hold up all others
@@ -546,7 +548,7 @@ class Engine:
             found = new[0]
         if not found:
             return "The USB stick has an unknown second partition, so there is no quarantine."
-        if not ok("mount", "-t", "exfat", "-o", "rw,sync," + SAFE, found, QUARANTINE):
+        if not ok("mount", "-t", "exfat", "-o", "rw,sync,uid=0,gid=0,fmask=0077,dmask=0077," + SAFE, found, QUARANTINE):
             return "The quarantine partition could not be opened."
         os.makedirs(QUARANTINE + "/items", exist_ok=True)
         with open(QUARANTINE + "/README.txt", "w", encoding="utf-8") as f:
@@ -585,9 +587,15 @@ class Engine:
         self.message = "Looking for a newer ClamAV engine..."
         clock.fix()
         try:
-            return True, engineupdate.update(self._on_usb)[1]
+            good, text = True, engineupdate.update(self._on_usb)[1]
         except (engineupdate.Problem, OSError, subprocess.TimeoutExpired) as err:
-            return False, str(err)
+            good, text = False, str(err)
+        self.message = "Looking for a newer NeoHtop..."
+        try:
+            text += "\n\n" + neohtop.update()
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as err:
+            good, text = False, text + f"\n\nNeoHtop could not be updated: {err}"
+        return good, text
 
     def update_signatures(self):
         def state():
@@ -1235,6 +1243,7 @@ class Engine:
                 f"Signatures: {self.signature_date()} ({self.signature_note})", "Integrity: the engine files match their SHA-256 checksums, and ClamAV's signature on the database is valid",
                 *("  " + c for c in self.checked), "Secure Boot: " + self.secure_boot(),
                 f"Scanning threads: {self.threads}",
+                "Firewall: " + firewall.describe(),
                 "Scan type: " + ("full", "quick, only the places and file types malware usually uses", f"only files changed in the last {RECENT_DAYS} days")[self.settings["scan_type"]]]
         if self.screen:
             out.append("Screen: " + self.screen)

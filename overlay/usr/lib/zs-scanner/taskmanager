@@ -1,0 +1,8 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 lucysadiablo
+# Ctrl+Alt+Delete: the task manager NeoHtop, or htop if it does not start.
+# NeoHtop reports every start to its makers. The firewall gives the group "nonet" no network.
+pgrep -u "$UID" -x NeoHtop >/dev/null && exit 0
+began=$SECONDS
+sg nonet -c NeoHtop || { ((SECONDS - began < 10)) && exec lxterminal -e htop; }

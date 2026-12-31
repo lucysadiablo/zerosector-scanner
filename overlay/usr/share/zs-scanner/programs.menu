@@ -1,0 +1,12 @@
+prog "ZeroSector Scanner" zerosector-scanner sudo -n /usr/lib/zs-scanner/show
+separator
+prog "Files" system-file-manager pcmanfm /home/zero/Desktop
+prog "Web browser" web-browser sudo -n /usr/lib/zs-scanner/browser
+prog "Text editor" org.xfce.mousepad /usr/lib/zs-scanner/editor
+prog "Terminal" utilities-terminal lxterminal
+prog "Task manager (NeoHtop)" NeoHtop /usr/lib/zs-scanner/taskmanager
+prog "System monitor (htop)" htop lxterminal -e htop
+separator
+prog "Package manager (Synaptic)" synaptic /usr/lib/zs-scanner/as-admin /usr/lib/zs-scanner/packages
+prog "Firewall settings" security-high /usr/lib/zs-scanner/as-admin /usr/lib/zs-scanner/firewall.py
+prog "Partitions (GParted)" gparted /usr/lib/zs-scanner/as-admin /usr/lib/zs-scanner/partitions.py

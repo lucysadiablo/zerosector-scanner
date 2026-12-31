@@ -7,6 +7,7 @@ export XDG_RUNTIME_DIR=/run/zs-session; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "
 options=" $(</proc/cmdline) "
 # Use a newer ClamAV engine saved on the stick, if there is one and it is genuine.
 mkdir -p /run/zs-scanner /tmp/zs-unpacked
+chmod 700 /run/zs-scanner /tmp/zs-unpacked
 python3 /usr/lib/zs-scanner/engineupdate.py apply >/run/zs-scanner/engine-status 2>&1
 if [[ $options == *" zs.headless=1 "* ]]; then
     python3 /usr/lib/zs-scanner/main.py --headless 2>&1 | tee /dev/console; exec sleep infinity
@@ -14,11 +15,15 @@ fi
 if [[ $options != *" zs.text=1 "* ]]; then
     # Keep the desktop folder on the stick, so that saved files survive a restart.
     python3 /usr/lib/zs-scanner/main.py --prepare >/run/zs-scanner/prepare.log 2>&1
-    kept=/run/zs-scanner/quarantine/Desktop
-    if mountpoint -q /run/zs-scanner/quarantine && ! mountpoint -q /root/Desktop; then
-        mkdir -p "$kept" && cp -f /root/Desktop/*.desktop "$kept/" && mount --bind "$kept" /root/Desktop
+    python3 /usr/lib/zs-scanner/password.py load
+    python3 /usr/lib/zs-scanner/firewall.py load
+    python3 /usr/lib/zs-scanner/neohtop.py apply
+    home=/home/zero/Desktop kept=/run/zs-scanner/quarantine/Desktop
+    if mountpoint -q /run/zs-scanner/quarantine && ! mountpoint -q $home; then
+        mkdir -p "$kept" && cp -f $home/*.desktop "$kept/" &&
+            bindfs -o nonempty --force-user=zero --force-group=zero --perms=u=rwX:go= "$kept" $home 2>>/run/zs-scanner/prepare.log     # only this folder belongs to the user
     fi
-    mountpoint -q /root/Desktop || echo 'This stick has no space for your files. Files on this desktop are LOST at restart.' >'/root/Desktop/FILES HERE ARE NOT KEPT.txt'
+    mountpoint -q $home || echo 'This stick has no space for your files. Files on this desktop are LOST at restart.' >"$home/FILES HERE ARE NOT KEPT.txt"
     for _ in 1 2; do
         began=$SECONDS
         xinit /usr/lib/zs-scanner/session -- /usr/bin/X :0 vt1 -keeptty -nolisten tcp -br &>/run/zs-desktop.log

@@ -1,0 +1,6 @@
+prog "ZeroSector Scanner" zerosector-scanner sudo -n /usr/lib/zs-scanner/show
+separator
+menufile "Programs" folder /usr/share/zs-scanner/programs.menu
+separator
+prog "Restart" system-reboot sudo -n /usr/lib/zs-scanner/power reboot
+prog "Turn off" system-shutdown sudo -n /usr/lib/zs-scanner/power poweroff

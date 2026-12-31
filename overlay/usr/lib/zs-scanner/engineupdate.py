@@ -131,6 +131,7 @@ def apply():
     if not os.path.isdir(STORE + "/debs"):
         return "The built-in engine is used."
     os.makedirs(WORK, exist_ok=True)
+    clock.not_before(STORE + "/time")
     version = check(STORE)
     if not newer(version, installed()):
         return "The built-in engine is as new as the saved one."
@@ -188,6 +189,7 @@ def update(on_usb):
             shutil.copyfile(path, new + "/debs/" + os.path.basename(path).replace("%3a", "_"))
         for path in glob.glob(WORK + "/lists/*_InRelease") + glob.glob(WORK + "/lists/*_Packages*"):
             shutil.copyfile(path, new + "/lists/" + os.path.basename(path))
+        clock.remember(new + "/time")
         os.sync()
         check(new)
         shutil.rmtree(STORE, ignore_errors=True)

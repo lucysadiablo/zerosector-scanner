@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Web browser
+Comment=Browse the Internet
+Icon=web-browser
+Exec=sudo -n /usr/lib/zs-scanner/browser
+Terminal=false

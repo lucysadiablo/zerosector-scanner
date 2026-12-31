@@ -1,3 +1,4 @@
+#!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 lucysadiablo
 """Starts GParted after a warning. Disks are write-protected again when it closes."""

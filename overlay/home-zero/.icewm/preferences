@@ -22,5 +22,5 @@ ShowProgramsMenu=0
 ShowSettingsMenu=0
 ShowThemesMenu=0
 ShowWindowList=0
-RebootCommand="/usr/lib/zs-scanner/power reboot"
-ShutdownCommand="/usr/lib/zs-scanner/power poweroff"
+RebootCommand="sudo -n /usr/lib/zs-scanner/power reboot"
+ShutdownCommand="sudo -n /usr/lib/zs-scanner/power poweroff"

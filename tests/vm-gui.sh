@@ -5,6 +5,7 @@
 # vm_start NAME IMAGE uefi|bios DISK...   key NAME   shot FILE.png   text STRING
 vm_start() {
     N=$1; local img=$2 fw=$3; shift 3; rm -f "$N.sock" "$N.sh"
+    if [[ -z ${KEEP:-} ]]; then      # KEEP=1 starts the same stick again
     cp --sparse=always "$img" "$N-usb.img"; truncate -s 4G "$N-usb.img"     # like a real 4 GB stick
     export MTOOLS_SKIP_CHECK=1; local f
     for f in EFI/debian/grub.cfg; do      # root shell on the second serial port, for tests only
@@ -12,8 +13,9 @@ vm_start() {
         sed -i "s/quiet loglevel=3/quiet loglevel=3 systemd.debug-shell=1 systemd.default_debug_tty=ttyS1 ${EXTRA:-}/; s/timeout=5/timeout=0/; ${MODE:+s/gfxmode=[^ ;]*/gfxmode=$MODE/g;} s/TIMEOUT 50/TIMEOUT 5/" "$N.cfg"
         mcopy -o -i "$N-usb.img@@1M" "$N.cfg" "::/$f"
     done
-    printf '{"own_signatures": 1, "terms_accepted": %s}' "${TERMS:-1}" >"$N.json"; mcopy -o -i "$N-usb.img@@1M" "$N.json" ::/settings.json      # for the false alarm
+    printf '{"own_signatures": 1, "terms_accepted": %s, "password_asked": 1}' "${TERMS:-1}" >"$N.json"; mcopy -o -i "$N-usb.img@@1M" "$N.json" ::/settings.json      # for the false alarm
     [[ -f disks/falsealarm.hdb ]] && mcopy -o -i "$N-usb.img@@1M" disks/falsealarm.hdb ::/signatures/
+    fi
     local a=(-enable-kvm -cpu host -smp 4 -m 3072 -rtc "base=${RTC:-utc}" -display none -vga std -no-reboot -device qemu-xhci -device usb-tablet
         -monitor "unix:$N.sock,server,nowait" -qmp "unix:$N.qmp,server,nowait" -serial "file:$N.log" -serial "unix:$N.sh,server,nowait"
         -drive "if=none,id=u,format=raw,file=$N-usb.img" -device usb-storage,drive=u,bootindex=0 -device ahci,id=sata)

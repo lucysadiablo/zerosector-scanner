@@ -1,11 +1,17 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 lucysadiablo
-# The desktop: icons (PCManFM), task bar and menu (IceWM), and the scanner window.
+# The scanner window has full rights, because it reads every disk. The rest of the desktop,
+# icons (PCManFM), task bar and menu (IceWM), runs as the normal user "zero".
 xset s off -dpms
 xsetroot -solid '#07121a'
-python3 /usr/lib/zs-scanner/background.py /usr/share/zs-scanner/background.png /run/zs-scanner/background.png ||
-    cp /usr/share/zs-scanner/background.png /run/zs-scanner/background.png
-pcmanfm --desktop --profile zs &
+xhost +si:localuser:zero >/dev/null
+python3 /usr/lib/zs-scanner/background.py /usr/share/zs-scanner/background.png /run/zs-background.png ||
+    cp /usr/share/zs-scanner/background.png /run/zs-background.png
+chmod 644 /run/zs-background.png
+python3 /usr/lib/zs-scanner/programs.py restore &     # programs the user installed earlier
 while :; do python3 /usr/lib/zs-scanner/main.py; sleep 1; done &
-exec dbus-run-session icewm-session --nobg --notray
+install -d -o zero -g zero -m 700 /run/zs-user
+exec runuser -u zero -- env -i DISPLAY="$DISPLAY" HOME=/home/zero USER=zero LOGNAME=zero SHELL=/bin/bash LANG=C.UTF-8 \
+    PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin XDG_RUNTIME_DIR=/run/zs-user \
+    dbus-run-session /usr/lib/zs-scanner/user-session

@@ -38,12 +38,23 @@ PLUGIN_SHA256=fdeeedd7aee88469c5ed5f856d35079643bf4aea02cb81675e064abb318b50b6
     autoreconf -i; ./configure --libdir=/usr/lib/x86_64-linux-gnu; make -j8
 ) >"$WORK/plugin.log" 2>&1 & plugin_pid=$!
 
+# NeoHtop, the task manager for Ctrl+Alt+Delete. MIT licence. Not packaged in Debian.
+NEOHTOP=v1.3.0 NEOHTOP_COMMIT=4bcd1b9ac62c549b5e9ab023460f42f54c8958cd
+NEOHTOP_SHA256=c1496f910456dedddcb58b061f4a880cec69bb7778a1906ef3222b8e9601cd60
+(
+    set -e; mkdir -p "$WORK/neohtop"; cd "$WORK/neohtop"
+    curl -fsSL --retry 3 -o n.deb "https://github.com/Abdenasser/neohtop/releases/download/$NEOHTOP/NeoHtop_1.3.0_x86_64.deb"
+    echo "$NEOHTOP_SHA256  n.deb" | sha256sum -c --quiet
+    curl -fsSL --retry 3 -o LICENSE "https://raw.githubusercontent.com/Abdenasser/neohtop/$NEOHTOP_COMMIT/LICENSE"
+    grep -q 'MIT License' LICENSE
+) >"$WORK/neohtop.log" 2>&1 & neohtop_pid=$!
+
 PKGS=(linux-image-amd64 initramfs-tools live-boot live-boot-initramfs-tools zstd
     systemd-sysv udev systemd-resolved iproute2 ca-certificates kmod kbd whiptail less procps
     clamav clamav-daemon clamdscan clamav-freshclam
     cryptsetup-bin dmsetup lvm2 mdadm ldmtool btrfs-progs ntfs-3g fuse3 fdisk exfatprogs cifs-utils smbclient osslsigncode
     xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-input-libinput xinit x11-xserver-utils x11-xkb-utils xkb-data
-    icewm pcmanfm lxterminal mousepad synaptic gparted dosfstools e2fsprogs xfsprogs f2fs-tools tzdata python3 python3-gi gir1.2-gtk-3.0 dbus-daemon
+    icewm pcmanfm lxterminal mousepad synaptic gparted htop epiphany-browser nftables sudo bindfs libglib2.0-bin libwebkit2gtk-4.1-0 libayatana-appindicator3-1 dosfstools e2fsprogs xfsprogs f2fs-tools tzdata python3 python3-gi gir1.2-gtk-3.0 dbus-daemon
     adwaita-icon-theme adwaita-icon-theme-legacy librsvg2-common fonts-dejavu-core)
 # REUSE=1 skips the package download when nothing about the packages changed (for testing).
 BASE=$WORK.base.tar KEY=$(printf "%s\n" "${PKGS[@]}" | sha256sum | cut -c1-16)
@@ -69,13 +80,24 @@ mkdir -p "$WORK/boot" && (cd "$WORK/boot" && apt-get update -qq && apt-get downl
 step 'Configuring the system'
 wait "$plugin_pid" || { tail -20 "$WORK/plugin.log"; echo 'NTFS plugin build failed'; exit 1; }
 install -D -m 644 "$WORK/plugin/.libs/ntfs-plugin-80000017.so" "$ROOT/usr/lib/x86_64-linux-gnu/ntfs-3g/ntfs-plugin-80000017.so"
+wait "$neohtop_pid" || { cat "$WORK/neohtop.log"; echo 'NeoHtop could not be downloaded'; exit 1; }
+dpkg-deb -x "$WORK/neohtop/n.deb" "$ROOT"
 cp -r --no-preserve=ownership,mode "$HERE/overlay/." "$ROOT/"
+chroot "$ROOT" groupadd --system nonet
+chroot "$ROOT" useradd --create-home --shell /bin/bash --groups nonet zero       # the desktop
+chroot "$ROOT" useradd --create-home --shell /usr/sbin/nologin web        # the browser
+cp -r "$ROOT/home-zero/." "$ROOT/home/zero/"; rm -r "$ROOT/home-zero"
+mkdir -p "$ROOT/home/zero/Templates"; chroot "$ROOT" chown -R zero:zero /home/zero; chmod 700 "$ROOT"/home/{zero,web}
+chroot "$ROOT" glib-compile-schemas --strict /usr/share/glib-2.0/schemas
+chmod 440 "$ROOT/etc/sudoers.d/zerosector"; chroot "$ROOT" visudo -cq
 chmod 755 "$ROOT"/usr/local/sbin/zs-scanner-text "$ROOT"/usr/local/sbin/zs-scan-batch "$ROOT"/usr/lib/zs-scanner/{start,session,show,main.py}
-chmod 755 "$ROOT"/usr/lib/zs-scanner/{power,packages,editor}
+chmod 755 "$ROOT"/usr/lib/zs-scanner/{power,packages,editor,browser,programs.py,as-admin,askpass.py,password.py,partitions.py,user-session,taskmanager,neohtop.py,firewall.py,add-icons.py}
+chroot "$ROOT" dpkg-query -W -f '${Package}\t${Architecture}\t${Version}\n' >"$ROOT/usr/share/zs-scanner/built-in-packages"
 date +%s >"$ROOT/usr/share/zs-scanner/build-date"
 cp "$HERE/VERSION" "$ROOT/usr/share/zs-scanner/version"
+echo "${NEOHTOP#v}" >"$ROOT/usr/share/zs-scanner/neohtop-version"
 python3 -B "$ROOT/usr/lib/zs-scanner/integrity.py" "$ROOT" "$ROOT/usr/share/zs-scanner/engine.sha256"
-chmod 700 "$ROOT/root"; mkdir -p "$ROOT/root/Templates"
+chmod 700 "$ROOT/root"
 # Desktop background, 16:9. The window is placed between its two words, see WORDS in gui.py.
 image=$(find "$HERE" -maxdepth 1 -iname main.png | head -1)
 [[ -n $image ]] || { echo 'Main.png, the desktop background, is missing'; exit 1; }
@@ -89,7 +111,7 @@ ln -sf /run/systemd/resolve/stub-resolv.conf "$ROOT/etc/resolv.conf"
 echo 'AUTO -all' >"$ROOT/etc/mdadm/mdadm.conf"
 rm -f "$ROOT"/usr/lib/udev/rules.d/64-md-raid-assembly.rules "$ROOT"/usr/lib/udev/rules.d/69-lvm.rules
 S=/usr/bin/systemctl
-chroot "$ROOT" $S -q enable zs-scanner systemd-networkd systemd-resolved 2>"$WORK/enable.log" || { cat "$WORK/enable.log"; exit 1; }
+chroot "$ROOT" $S -q enable zs-scanner nftables systemd-networkd systemd-resolved 2>"$WORK/enable.log" || { cat "$WORK/enable.log"; exit 1; }
 chroot "$ROOT" $S -q mask getty@tty1 clamav-daemon.service clamav-daemon.socket clamav-freshclam mdmonitor \
     lvm2-monitor lvm2-lvmpolld.socket systemd-networkd-wait-online apt-daily.timer apt-daily-upgrade.timer \
     dpkg-db-backup.timer e2scrub_all.timer fstrim.timer mdcheck_start.timer mdcheck_continue.timer mdmonitor-oneshot.timer 2>/dev/null
@@ -141,6 +163,9 @@ chroot "$ROOT" dpkg-query -W >"$STAGE/live/packages.txt"
 bash "$HERE/licenses.sh" "$ROOT" "$STAGE/licenses" "$PLUGIN_COMMIT"
 rm -rf "${ROOT:?}"/boot/* "$ROOT"/var/lib/apt/lists/* "$ROOT"/var/cache/* "$ROOT"/var/log/* "$ROOT"/var/lib/clamav/* "$ROOT"/etc/machine-id
 touch "$ROOT/etc/machine-id"
+# Emptied above, but the package manager needs these folders
+install -d "$ROOT"/var/cache/{apt/archives/partial,debconf} "$ROOT"/var/log/apt "$ROOT"/var/lib/apt/lists/partial
+chroot "$ROOT" sh -c 'chown _apt:root /var/cache/apt/archives/partial /var/lib/apt/lists/partial && chmod 700 /var/cache/apt/archives/partial /var/lib/apt/lists/partial'
 
 step 'Compressing the system'
 mksquashfs "$ROOT" "$STAGE/live/filesystem.squashfs" -comp zstd -Xcompression-level 15 -noappend -quiet -no-progress

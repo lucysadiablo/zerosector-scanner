@@ -13,6 +13,7 @@ for n in $(chroot "$ROOT" dpkg-query -W -f '${Package}\n' | sort -u); do
     cp "$ROOT$f" "$OUT/packages/$n.txt"
 done
 cp "$WORK/plugin/COPYING" "$OUT/packages/ntfs-3g-system-compression.txt"
+{ cat "$WORK/neohtop/LICENSE"; printf '\nNeoHtop 1.3.0, unchanged, from https://github.com/Abdenasser/neohtop\nIt contains libraries with their own licences, listed in Cargo.lock and package.json there.\n'; } >"$OUT/packages/neohtop.txt"
 for p in syslinux grub-pc-bin; do cp -L /usr/share/doc/$p/copyright "$OUT/packages/$p.txt"; done
 for p in shim-signed grub-efi-amd64-signed; do cp "$WORK/boot/usr/share/doc/$p/copyright" "$OUT/packages/$p.txt"; done
 sed 's/$/\r/' "$HERE/DISCLAIMER.md" >"$OUT/DISCLAIMER.txt"
@@ -66,6 +67,7 @@ The exact versions are listed in debian-sources.txt. They are also available fro
 Debian, at https://snapshot.debian.org. The NTFS compression plugin is at
 https://github.com/ebiggers/ntfs-3g-system-compression, commit
 $COMMIT.
+NeoHtop is under the MIT licence: https://github.com/Abdenasser/neohtop, version 1.3.0.
 The build scripts of ZeroSector Scanner are part of its source code.
 EOF
 } | sed 's/$/\r/' >"$OUT/READ-ME-FIRST.txt"

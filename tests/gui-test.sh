@@ -23,7 +23,7 @@ key ret; t 463 105; sleep 1; shot gui-11.png      # Reports
 t 591 105; sleep 1; shot gui-12.png               # Settings: choose another media limit and 4 threads
 t 54 455; sleep 0.3; t 54 481; sleep 3; shot gui-13.png
 t 1487 15; sleep 1; shot gui-14.png               # close the window, then reopen it with the icon
-doubleclick 60 560; sleep 2; shot gui-15.png
+doubleclick 60 664; sleep 2; shot gui-15.png
 t 1487 15; sleep 1; click 45 1065; sleep 1; shot gui-16.png; click 60 960; sleep 1; shot gui-18.png; key esc; key esc; sleep 0.5; click 45 1065; sleep 1; click 60 934; sleep 2; shot gui-17.png    # and with the menu
 guest 'echo SETTINGS $(tr -d "\n " </run/live/medium/settings.json); echo SHARES $(cat /run/live/medium/shares.txt); cat /run/live/medium/reports/*.txt; grep -A8 Traceback /run/zs-desktop.log' 15 >gui.txt
 RC=0; check() { if grep -qE -- "$1" gui.txt; then echo "PASS window: $2"; else echo "FAIL window: $2"; RC=1; fi; }

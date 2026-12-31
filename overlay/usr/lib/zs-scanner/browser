@@ -1,0 +1,18 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 lucysadiablo
+# The web browser runs as its own user, who cannot read the disks, the quarantine or the scanner.
+python3 /usr/lib/zs-scanner/clock.py &
+export DISPLAY=${DISPLAY:-:0}
+xhost +si:localuser:web >/dev/null
+mkdir -p /run/zs-web; chown web: /run/zs-web; chmod 700 /run/zs-web
+runuser -u web -- env -i DISPLAY="$DISPLAY" HOME=/home/web USER=web PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR=/run/zs-web \
+    dbus-run-session epiphany "$@" &>/run/zs-scanner/browser.log
+# Downloads go to the desktop, which is kept on the stick
+shopt -s nullglob; files=(/home/web/Downloads/*)
+if ((${#files[@]})); then       # read and written with the rights of the two users, never as root
+    runuser -u zero -- mkdir -p /home/zero/Desktop/Downloads
+    runuser -u web -- tar -C /home/web/Downloads -cf - . |
+        runuser -u zero -- tar -C /home/zero/Desktop/Downloads --no-same-permissions --no-overwrite-dir --skip-old-files -xf - &&
+        runuser -u web -- find /home/web/Downloads -mindepth 1 -delete
+fi

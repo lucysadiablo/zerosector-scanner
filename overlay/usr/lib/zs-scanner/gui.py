@@ -15,6 +15,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 import engine as core  # noqa: E402
 import network  # noqa: E402
 import options  # noqa: E402
+import password  # noqa: E402
 import systemfiles  # noqa: E402
 
 NAME = "ZeroSector Scanner"
@@ -226,7 +227,7 @@ class Window(Gtk.Window):
         self.sigs.set_line_wrap(False)
         self.update_btn = button("Update signatures", self.update_signatures, "view-refresh")
 
-        self.engine_btn = button("Update engine", self.update_engine, "software-update-available")
+        self.engine_btn = button("Update programs", self.update_engine, "software-update-available")
 
         self.disks = Table([("Scan", "check", False), ("Disk", "text", True), ("Size", "text", False), ("Type", "text", False),
                             ("Progress", "progress", False), ("Files", "text", False), ("Detected", "text", False), ("Status", "text", False)],
@@ -326,7 +327,7 @@ class Window(Gtk.Window):
         self.choices.append(self.reset_btn)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.add(inner)
-        settings = self.page(label("Changes are saved on the USB stick and used from the next scan."), scroll, row(self.reset_btn, self.saved))
+        settings = self.page(label("Changes are saved on the USB stick and used from the next scan."), scroll, row(self.reset_btn, button("Administrator password...", self.ask_password, "dialog-password"), self.saved))
         self.media_box, self.threads_box, self.save_timer = media, threads, 0
 
         self.tabs = Gtk.Notebook()
@@ -356,6 +357,8 @@ class Window(Gtk.Window):
         self.start.grab_focus()
         if not autostart and not self.e.settings["terms_accepted"]:
             GLib.idle_add(self.ask_terms)
+        elif not autostart:
+            GLib.idle_add(self.first_password)
         GLib.timeout_add(400, self.tick)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, self.bring_back)     # see the script "show"
         self.work(self.prepare, self.prepared)
@@ -444,6 +447,24 @@ class Window(Gtk.Window):
 
     # --- Start --------------------------------------------------------------------
 
+    def first_password(self):
+        if self.e.settings["password_asked"] or password.is_set():
+            return False
+        self.e.settings["password_asked"] = 1
+        self.save_soon()
+        self.ask_password("The desktop runs with limited rights. Choose an administrator password to install programs, change partitions and use 'sudo' "
+                          "in the terminal. Scanning works without it, and you can also do this later in Settings.\n\n")
+        return False
+
+    def ask_password(self, text=""):
+        values = self.form("Administrator password", text + "At least 8 characters. Do not use a password you use elsewhere. There is no way to recover it, "
+                           "but you can choose a new one in Settings at any time.", [("New password", True), ("Repeat it", True)], "Save")
+        if not values:
+            return
+        reason = "The two passwords are different." if values[0] != values[1] else password.change(values[0])
+        self.tell("Administrator password", reason or "The password is saved. Use it for 'sudo', the package manager and GParted.",
+                  Gtk.MessageType.WARNING if reason else Gtk.MessageType.INFO)
+
     def ask_terms(self):
         """Once per stick. The scanner cannot be used without agreeing."""
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING, text="Use at your own risk", buttons=Gtk.ButtonsType.NONE)
@@ -461,6 +482,7 @@ class Window(Gtk.Window):
         if answer == Gtk.ResponseType.OK:
             self.e.settings["terms_accepted"] = 1
             self.save_soon()
+            self.first_password()
         else:
             threading.Thread(target=lambda: subprocess.run(["/usr/lib/zs-scanner/power", "poweroff"], check=False), daemon=True).start()
         return False
@@ -506,7 +528,7 @@ class Window(Gtk.Window):
 
         def done(result):
             self.show_signatures()
-            self.tell("ClamAV engine" if result[0] else "The engine was not updated", result[1],
+            self.tell("Programs are up to date" if result[0] else "Not everything was updated", result[1],
                       Gtk.MessageType.INFO if result[0] else Gtk.MessageType.ERROR)
         self.work(job, done)
 

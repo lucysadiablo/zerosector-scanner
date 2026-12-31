@@ -19,6 +19,24 @@ BUILT = "/usr/share/zs-scanner/build-date"
 SOURCES = ("https://deb.debian.org/", "https://www.debian.org/", "https://www.cloudflare.com/")
 
 
+def remember(path):
+    """Note the time next to packages whose signatures were just checked."""
+    with open(path, "w", encoding="ascii") as f:
+        f.write(str(int(time.time())))
+
+
+def not_before(path):
+    """Without a network the clock can be hours behind the packages on the stick. Move it up to
+    the time they were saved, but never far, so that a changed file cannot do much."""
+    try:
+        with open(path, encoding="ascii") as f:
+            saved = int(f.read(20))
+    except (OSError, ValueError):
+        return
+    if 0 < saved - time.time() < 2 * 86400:
+        subprocess.run(["date", "-s", f"@{saved + 60}"], capture_output=True, timeout=10)
+
+
 def fix():
     """Seconds the clock was corrected by, or None if no trustworthy time was found."""
     try:                                # an empty clock battery: at least start at the build date

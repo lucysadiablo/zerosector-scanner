@@ -69,12 +69,21 @@ Drivers from other companies are not treated as Windows files, even when Microso
 
 ## The desktop
 
-Files saved on the desktop are kept on the stick, in the `Desktop` folder of its second partition. **Programs** in the menu has the scanner, a file manager, a text editor, a terminal, a package manager and GParted.
+Files saved on the desktop are kept on the stick, in the `Desktop` folder of its second partition. **Programs** in the menu has the scanner, a file manager, a web browser (GNOME Web), a text editor, a terminal, a package manager, firewall settings and GParted. **Ctrl+Alt+Delete** opens the task manager NeoHtop.
 
-- **Package manager (Synaptic):** installed programs are kept in memory and are gone after a restart.
+- **Package manager (Synaptic):** programs you install are kept on the stick and set up again at every start, after a check of Debian's signature. They appear in the menu, and you can choose a desktop icon. Updates of the kernel and of other parts needed for starting are not kept. They come with new versions of ZeroSector Scanner.
 - **GParted** can erase disks. The write protection of the computer's disks is off while it is open.
 
 **Turn off** and **Restart** also work during a scan. They stop it first.
+
+## Users, password and firewall
+
+- The desktop runs as the normal user `zero`. Only the scanner has full rights, because it must read every disk. The browser has its own user, who cannot read your files, the disks or the quarantine. Its downloads are moved to `Downloads` on the desktop when you close it.
+- Synaptic, GParted, firewall settings and `sudo` in the terminal ask for the **administrator password**, which you choose at the first start or in the scanner's Settings. Its hash is saved on the stick, so do not use a password you use elsewhere.
+- The **firewall** blocks all incoming connections and starts before the network does. In **Firewall settings** you can open single ports.
+- NeoHtop has no network access, because it reports every start to its makers.
+
+All programs share one screen, so a malicious program you install yourself could still imitate clicks in the scanner window. Install only programs you trust.
 
 ## Protection against tampering
 
@@ -87,7 +96,8 @@ This finds damage and changes to the engine or the database. It cannot protect a
 With a network cable, USB network adapter or USB tethering:
 
 - **Signatures** are updated at every start and with **Update signatures**, and saved on the stick.
-- **The ClamAV engine** is updated with **Update engine**. The packages come from Debian, are checked against Debian's signature at download and at every start, and are saved on the stick. If a check fails, the built-in engine is used.
+- **Programs:** **Update programs** updates the ClamAV engine and NeoHtop. NeoHtop comes from its releases on GitHub and is checked against the checksum published there.
+- **The ClamAV engine:** The packages come from Debian, are checked against Debian's signature at download and at every start, and are saved on the stick. If a check fails, the built-in engine is used.
 
 Debian tests new ClamAV versions first, so they can arrive some time after ClamAV publishes them. Wi-Fi is not supported. The rest of the system is updated from Windows, without erasing the stick:
 
@@ -153,4 +163,4 @@ Before you give the image to anyone else:
 wsl -d ZeroSectorBuild -u root --cd . -e bash sources.sh /root/work/build/stage/licenses ./sources
 ```
 
-ClamAV is a trademark of Cisco Systems, Inc. ZeroSector Scanner is not affiliated with Cisco, Microsoft or Debian.
+NeoHtop is under the MIT licence. ClamAV is a trademark of Cisco Systems, Inc. ZeroSector Scanner is not affiliated with Cisco, Microsoft or Debian.

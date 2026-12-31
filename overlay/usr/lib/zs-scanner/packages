@@ -1,6 +1,68 @@
-#!/bin/bash
+#!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 lucysadiablo
-# Installed programs are kept in memory, so they are gone after a restart.
-python3 /usr/lib/zs-scanner/clock.py
-exec synaptic --update-at-startup
+"""Starts the package manager Synaptic, after fetching the current package lists.
+Installed programs are kept on the stick, see programs.py."""
+import os
+import subprocess
+import sys
+import threading
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+sys.path.insert(0, "/usr/lib/zs-scanner")
+import clock  # noqa: E402
+
+CONFIG = "/root/.config/synaptic/synaptic.conf"
+result = {}
+
+
+def fetch():
+    clock.fix()
+    run = subprocess.run(["apt-get", "update", "-o", "APT::Update::Error-Mode=any"], capture_output=True, timeout=600)
+    result["error"] = run.stderr.decode("utf-8", "replace").strip()[-400:] if run.returncode else ""
+
+
+def message(title, text):
+    d = Gtk.MessageDialog(message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.CLOSE, text=title)
+    d.format_secondary_text(text)
+    d.run()
+    d.destroy()
+    while Gtk.events_pending():
+        Gtk.main_iteration()
+
+
+window = Gtk.Window(title="Package manager", border_width=18, resizable=False, window_position=Gtk.WindowPosition.CENTER)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+bar = Gtk.ProgressBar()
+box.add(Gtk.Label(label="Fetching the current package lists from Debian..."))
+box.add(bar)
+window.add(box)
+window.connect("delete-event", lambda *_: True)
+window.show_all()
+worker = threading.Thread(target=fetch, daemon=True)
+worker.start()
+
+
+def wait():
+    bar.pulse()
+    if worker.is_alive():
+        return True
+    window.destroy()
+    Gtk.main_quit()
+    return False
+
+
+GLib.timeout_add(120, wait)
+Gtk.main()
+while Gtk.events_pending():
+    Gtk.main_iteration()
+if result.get("error", "The update was interrupted."):
+    message("The package lists could not be updated", "Check the network cable. New programs cannot be installed now.\n\n" + result.get("error", ""))
+if not os.path.exists(CONFIG):
+    os.makedirs(os.path.dirname(CONFIG), mode=0o700, exist_ok=True)
+    with open(CONFIG, "w", encoding="ascii") as f:
+        f.write('Synaptic "" { showWelcomeDialog "0"; };\n')
+os.execvp("synaptic", ["synaptic", *sys.argv[1:]])

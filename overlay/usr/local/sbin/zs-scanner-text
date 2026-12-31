@@ -369,7 +369,7 @@ while :; do
         report) if [[ -n $LAST_REPORT ]]; then whiptail --title 'Report: arrow keys scroll, Tab then Enter closes' --scrolltext --textbox "$LAST_REPORT" 24 78; else box 'No scan has been run yet.'; fi;;
         update) clamdscan --ping 1 >/dev/null 2>&1 && pkill -x clamd; update_signatures; box "Signatures: $(sig_date)\n$SIG_NOTE";;
         engine) info 'Looking for a newer ClamAV engine...'; box "$(python3 /usr/lib/zs-scanner/engineupdate.py update 2>&1 | tail -3)";;
-        shell) clear; echo 'Type exit to return.'; bash -l;;
+        shell) clear; echo 'Type exit to return.'; runuser -l zero;;
         reboot) /usr/lib/zs-scanner/power reboot; sleep infinity;;
         off) /usr/lib/zs-scanner/power poweroff; sleep infinity;;
     esac

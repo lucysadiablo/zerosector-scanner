@@ -3,5 +3,5 @@ Type=Application
 Name=Files
 Comment=Browse files
 Icon=system-file-manager
-Exec=pcmanfm /root/Desktop
+Exec=pcmanfm /home/zero/Desktop
 Terminal=false

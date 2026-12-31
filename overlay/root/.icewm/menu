@@ -1,6 +1,0 @@
-prog "ZeroSector Scanner" zerosector-scanner /usr/lib/zs-scanner/show
-separator
-menufile "Programs" folder programs
-separator
-prog "Restart" system-reboot /usr/lib/zs-scanner/power reboot
-prog "Turn off" system-shutdown /usr/lib/zs-scanner/power poweroff

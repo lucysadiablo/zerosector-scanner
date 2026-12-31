@@ -1,0 +1,5 @@
+# The desktop runs as the user "zero". Everything needs the administrator password,
+# except these fixed commands. The last matching line counts, so they must come last.
+Defaults:zero !lecture, passwd_tries=3, timestamp_timeout=5
+zero ALL=(ALL:ALL) ALL
+zero ALL=(root) NOPASSWD: /usr/lib/zs-scanner/show "", /usr/lib/zs-scanner/browser "", /usr/lib/zs-scanner/power reboot, /usr/lib/zs-scanner/power poweroff

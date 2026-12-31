@@ -32,6 +32,8 @@
 ^drivers/(ptp|pps|dca)/
 ^fs/smb/
 ^net/dns_resolver/
+^net/netfilter/(nf_tables|nfnetlink|nf_conntrack|nft_ct|nft_reject|nft_reject_inet)\.ko
+^net/(ipv4|ipv6)/netfilter/nf_(defrag|reject)_ipv[46]\.ko
 ^net/(packet|802|llc|core)/
 !^drivers/net/ethernet/(mellanox|netronome|chelsio|cavium|huawei|fungible|pensando|qlogic|cisco|emulex|brocade|sfc)/
 !^drivers/net/ethernet/marvell/(octeon|prestera)

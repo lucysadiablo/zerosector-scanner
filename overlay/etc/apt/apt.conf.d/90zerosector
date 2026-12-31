@@ -1,0 +1,4 @@
+// Keep the packages, and copy what the user installs to the stick
+APT::Keep-Downloaded-Packages "true";
+Binary::apt::APT::Keep-Downloaded-Packages "true";
+DPkg::Post-Invoke { "if [ -d /run/zs-scanner ]; then systemd-run --quiet --collect /usr/bin/python3 /usr/lib/zs-scanner/programs.py save || true; fi"; };
